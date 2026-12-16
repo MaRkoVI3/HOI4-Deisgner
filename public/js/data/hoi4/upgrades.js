@@ -39,3 +39,14 @@ export const UPGRADES = {
   "ship_deckspace_upgrade": {"id":"ship_deckspace_upgrade","name":"Deck space","max_level":5,"cost":"naval","carrier_size":1,"armor_value":-0.05},
   "carrier_armor_upgrade": {"id":"carrier_armor_upgrade","name":"Armor","max_level":5,"cost":"naval","armor_value":0.1,"max_strength":0.01},
 };
+
+export const UPGRADE_TECH_YEARS = {
+  "engine_tech_1": 1934,
+  "engine_tech_2": 1938,
+  "engine_tech_3": 1941,
+  "engine_tech_4": 1944,
+  "armor_tech_1": 1936,
+  "armor_tech_2": 1938,
+  "armor_tech_3": 1941,
+  "armor_tech_4": 1944,
+};

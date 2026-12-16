@@ -5,12 +5,12 @@ import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { decodeDDS, encodePNG, trim } from '../scripts/pdx/image.mjs';
 import { UNITS_ICONS, EQUIPMENT_ICONS, MODULES_ICONS, DOCTRINES_ICONS } from '../public/js/data/hoi4/icons.js';
-import { gameIconSrc, BATTALION_UNIT, SUPPORT_UNIT, DOCTRINE_GRAND } from '../public/js/gameicons.js';
+import { gameIconSrc } from '../public/js/gameicons.js';
+import { LEGACY_BATTALIONS as BATTALION_UNIT, LEGACY_SUPPORT as SUPPORT_UNIT, LEGACY_DOCTRINES as DOCTRINE_GRAND } from '../public/js/data/legacy.js';
+import { PRESETS } from '../public/js/data/presets.js';
+import { frameFamilies } from '../public/js/calc/designer.js';
 import { BATTALIONS, SUPPORT } from '../public/js/data/division.js';
 import { DOCTRINES } from '../public/js/data/doctrines.js';
-import { TANK_SLOTS, CHASSIS } from '../public/js/data/tanks.js';
-import { PLANE_SLOTS, AIRFRAMES } from '../public/js/data/planes.js';
-import { SHIP_SLOTS, HULLS } from '../public/js/data/ships.js';
 
 function dds({ width, height, fourcc, body }) {
   const h = Buffer.alloc(128);
@@ -68,19 +68,17 @@ test('every icon path points at an extracted PNG', () => {
 });
 
 test('the designers have a game icon for every battalion, frame, module and doctrine', () => {
-  for (const b of BATTALIONS) assert.ok(gameIconSrc('battalion', b.id), `battalion ${b.id} (${BATTALION_UNIT[b.id]})`);
-  for (const s of SUPPORT) assert.ok(gameIconSrc('support', s.id), `support ${s.id} (${SUPPORT_UNIT[s.id]})`);
+  for (const b of BATTALIONS) assert.ok(gameIconSrc('unit', b.id), `battalion ${b.id} (${BATTALION_UNIT[b.id]})`);
+  for (const s of SUPPORT) assert.ok(gameIconSrc('unit', s.id), `support ${s.id} (${SUPPORT_UNIT[s.id]})`);
   for (const d of DOCTRINES) {
     assert.ok(gameIconSrc('doctrine', d.id), `doctrine ${d.id} (${DOCTRINE_GRAND[d.id]})`);
     for (const t of d.tiers) for (const o of t.options) assert.ok(gameIconSrc('doctrine', o.id), `doctrine option ${o.id}`);
   }
-  for (const [kind, frames, slots] of [['tank', CHASSIS, TANK_SLOTS], ['plane', AIRFRAMES, PLANE_SLOTS], ['ship', HULLS, SHIP_SLOTS]]) {
-    for (const f of frames) for (const y of [1936, 1945]) assert.ok(gameIconSrc(kind, f.id, { year: y }), `${kind} frame ${f.id} ${y}`);
-    for (const slot of slots) {
-      for (const o of slot.options) {
-        if (['0', 'NONE'].includes(o.id)) continue;
-        assert.ok(gameIconSrc(kind, o.id, { slot: slot.id }), `${kind} ${slot.id} ${o.id}`);
-      }
+  for (const kind of ['tank', 'plane', 'ship']) {
+    for (const f of frameFamilies(kind)) assert.ok(f.variants.some((v) => gameIconSrc('equipment', v.id)), `${kind} frame ${f.archetype}`);
+    for (const p of PRESETS[kind]) {
+      assert.ok(gameIconSrc('equipment', p.frame), `${kind} preset frame ${p.frame}`);
+      for (const id of Object.values(p.modules)) if (id) assert.ok(gameIconSrc('module', id), `${kind} module ${id}`);
     }
   }
 });

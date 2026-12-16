@@ -1,96 +1,209 @@
-import { battalionById, supportById, YEAR_FACTOR, TERRAIN } from '../data/division.js';
+// Division stats the way the game adds them up (pure functions).
+//
+// Battalion: each stat is the sum over the equipment it needs (armor, piercing
+// and hardness take the best piece), then × (1 + the sub-unit's own modifier).
+// Speed comes from the transport, or the slowest piece of equipment.
+// Division: attacks, defense, breakthrough, HP, width, manpower and IC are sums;
+// organization and hardness are averages; armor = 30% max + 70% average;
+// piercing = 40% max + 60% average. Support companies' `battalion_mult`
+// boosts the battalions in their category.
+
+import { battalionById, supportById, TERRAIN } from '../data/division.js';
+import { SUB_UNITS, equipmentStats, variantsOf } from '../data/game.js';
+import { LEGACY_BATTALIONS, LEGACY_SUPPORT } from '../data/legacy.js';
+import { kindOfFrame, frameForYear, defaultDesign, autoFill, sanitize, computeDesign } from './designer.js';
 
 const pct = (b, k) => 1 + (b?.[k] ?? 0) / 100;
 const sum = (arr, f) => arr.reduce((a, x) => a + (f(x) ?? 0), 0);
+const avg = (arr) => (arr.length ? sum(arr, (x) => x) / arr.length : 0);
+
+const SUM_STATS = ['soft_attack', 'hard_attack', 'air_attack', 'defense', 'breakthrough'];
+const MAX_STATS = ['ap_attack', 'armor_value', 'hardness'];
 
 export function emptyGrid() {
   return Array.from({ length: 5 }, () => Array(5).fill(null));
 }
 
+/** Map old site codes (INF, ENG…) to sub-unit ids. */
+export const lineId = (id) => (id && battalionById(id) ? id : battalionById(LEGACY_BATTALIONS[id])?.id ?? null);
+export const supportId = (id) => (id && supportById(id) ? id : supportById(LEGACY_SUPPORT[id])?.id ?? null);
+
 export function lineBattalions(design) {
   const out = [];
   for (const col of design.grid ?? []) for (const id of col ?? []) {
-    const b = id && battalionById(id);
+    const b = battalionById(lineId(id));
     if (b) out.push(b);
   }
   return out;
 }
 
 export function supportCompanies(design) {
-  return (design.support ?? []).map((id) => id && supportById(id)).filter(Boolean);
+  return (design.support ?? []).map((id) => supportById(supportId(id))).filter(Boolean);
 }
 
+// ---------------------------------------------------------------- equipment
+
+const defaultTankCache = new Map();
+
+/** The equipment a battalion fields in `year`: a linked tank design, or the game's model for that year. */
+export function equipmentFor(archetype, year, linked = {}) {
+  if (kindOfFrame(archetype) === 'tank' || kindOfFrame(`${archetype}_1`) === 'tank') {
+    const design = linked[archetype];
+    if (design) {
+      const r = computeDesign(sanitize(design));
+      return { id: r.frame.id, name: design.name || r.frame.name, stats: r.stats, linked: true };
+    }
+    const key = `${archetype}@${year}`;
+    if (!defaultTankCache.has(key)) {
+      const frame = frameForYear(archetype, year) ?? variantsOf(archetype)[0];
+      if (frame) {
+        const r = computeDesign(autoFill(defaultDesign(frame.id, year)));
+        defaultTankCache.set(key, { id: frame.id, name: r.frame.name, stats: r.stats, linked: false });
+      } else defaultTankCache.set(key, null);
+    }
+    const hit = defaultTankCache.get(key);
+    if (hit) return hit;
+  }
+  const variants = variantsOf(archetype);
+  const v = [...variants].reverse().find((x) => (x.year ?? 0) <= year) ?? variants[0];
+  if (!v) return null;
+  return { id: v.id, name: v.name, stats: equipmentStats(v.id), linked: false };
+}
+
+// ---------------------------------------------------------------- battalions
+
+/** One battalion's stats from its equipment. `mult` adds support bonuses per stat. */
+export function battalionStats(unit, year, linked = {}, mult = {}) {
+  const pieces = Object.entries(unit.need ?? {}).map(([arch, count]) => ({ arch, count, eq: equipmentFor(arch, year, linked) })).filter((p) => p.eq);
+  const s = {};
+  for (const k of SUM_STATS) s[k] = sum(pieces, (p) => p.eq.stats[k] ?? 0);
+  for (const k of MAX_STATS) s[k] = Math.max(0, ...pieces.map((p) => p.eq.stats[k] ?? 0));
+  for (const k of [...SUM_STATS, 'ap_attack', 'armor_value']) s[k] *= 1 + (unit[k] ?? 0) + (mult[k] ?? 0);
+
+  const transport = unit.transport && pieces.find((p) => p.arch === unit.transport);
+  const speeds = pieces.map((p) => p.eq.stats.maximum_speed).filter((v) => v > 0);
+  const baseSpeed = transport?.eq.stats.maximum_speed ?? (speeds.length ? Math.min(...speeds) : 4);
+  s.speed = baseSpeed * (1 + (unit.maximum_speed ?? 0));
+
+  s.hp = (unit.max_strength ?? 0) * (1 + (mult.max_strength ?? 0));
+  s.org = unit.max_organisation ?? 0;
+  s.width = unit.combat_width ?? 0;
+  s.manpower = unit.manpower ?? 0;
+  s.supply = unit.supply_consumption ?? 0;
+  s.ic = sum(pieces, (p) => p.count * (p.eq.stats.build_cost_ic ?? 0));
+  s.fuel = unit.own_equipment_fuel_consumption_mult === 0 ? 0 : sum(pieces, (p) => p.eq.stats.fuel_consumption ?? 0);
+  s.reliability = pieces.length ? Math.min(...pieces.map((p) => p.eq.stats.reliability ?? 1)) : 1;
+  s.equipment = pieces.map((p) => ({ archetype: p.arch, count: p.count, id: p.eq.id, name: p.eq.name, linked: p.eq.linked }));
+  return s;
+}
+
+/** Support bonuses (battalion_mult) that apply to a battalion. */
+function multsFor(unit, support) {
+  const out = {};
+  for (const s of support) {
+    const bm = s.unit.battalion_mult;
+    if (!bm || !(unit.categories ?? []).includes(bm.category)) continue;
+    for (const [k, v] of Object.entries(bm)) if (typeof v === 'number') out[k] = (out[k] ?? 0) + v;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- division
+
 /**
- * Compute division stats. `bonus` is the active doctrine's bonus map.
- * Combat values scale with the equipment year; doctrine bonuses apply on top.
+ * Compute division stats. `bonus` is the active doctrine's bonus map
+ * (percentages: softAttack, defense, breakthrough, org (flat), armorSpeed…).
+ * `design.equipment` may link saved tank designs by chassis archetype.
  */
 export function computeDivision(design, bonus = {}) {
+  const year = Number(design.year) || 1936;
+  const linked = design.equipment ?? {};
   const line = lineBattalions(design);
   const sup = supportCompanies(design);
-  const all = [...line, ...sup];
-  const f = YEAR_FACTOR[design.year] ?? 1;
-  const isArt = (u) => (u.tags ?? []).includes('artillery');
-  const artMult = pct(bonus, 'artilleryAttack');
+  const units = [...line, ...sup];
+  const bats = units.map((b) => {
+    const s = battalionStats(b.unit, year, linked, multsFor(b.unit, sup));
+    const isArt = b.unit.is_artillery_brigade || (b.unit.type ?? []).includes('artillery');
+    return { b, s, isArt, isLine: line.includes(b) };
+  });
+  const lineBats = bats.filter((x) => x.isLine);
 
-  const soft = sum(all, (u) => u.sa * f * (isArt(u) ? artMult : 1)) * pct(bonus, 'softAttack');
-  const hardAtk = sum(all, (u) => u.ha * f) * pct(bonus, 'hardAttack');
-  const air = sum(all, (u) => u.aa * f);
-  const defense = sum(all, (u) => u.def * f) * pct(bonus, 'defense');
-  const breakthrough = sum(all, (u) => u.bt * f) * pct(bonus, 'breakthrough');
+  const soft = sum(bats, (x) => x.s.soft_attack * (x.isArt ? pct(bonus, 'artilleryAttack') : 1)) * pct(bonus, 'softAttack');
+  const hardAtk = sum(bats, (x) => x.s.hard_attack) * pct(bonus, 'hardAttack');
+  const air = sum(bats, (x) => x.s.air_attack);
+  const defense = sum(bats, (x) => x.s.defense) * pct(bonus, 'defense');
+  const breakthrough = sum(bats, (x) => x.s.breakthrough) * pct(bonus, 'breakthrough');
 
-  const armorVals = line.map((u) => u.armor * f);
-  const armored = armorVals.some((a) => a > 0);
-  const armor = armored
-    ? 0.3 * Math.max(...armorVals) + 0.7 * (sum(armorVals, (a) => a) / armorVals.length)
-    : 0;
+  const armorVals = bats.map((x) => x.s.armor_value);
+  const armor = armorVals.some((a) => a > 0) ? 0.3 * Math.max(...armorVals) + 0.7 * avg(armorVals) : 0;
+  const pierceVals = bats.map((x) => x.s.ap_attack);
+  const piercing = pierceVals.length ? 0.4 * Math.max(...pierceVals) + 0.6 * avg(pierceVals) : 0;
+  const hardness = avg(bats.map((x) => x.s.hardness));
 
-  const pierceVals = all.map((u) => (u.pierce ?? 0) * f).filter((p) => p > 0);
-  const piercing = pierceVals.length
-    ? 0.4 * Math.max(...pierceVals) + 0.6 * (sum(pierceVals, (p) => p) / pierceVals.length)
-    : 0;
+  const hp = sum(bats, (x) => x.s.hp);
+  const org = units.length ? avg(bats.map((x) => x.s.org)) + (bonus.org ?? 0) : 0;
 
-  const hardness = line.length ? sum(line, (u) => u.hard) / line.length : 0;
-  const hp = sum(all, (u) => u.hp);
-  const org = all.length ? sum(all, (u) => u.org) / all.length + (bonus.org ?? 0) : 0;
-
-  const hasArmor = line.some((u) => (u.tags ?? []).includes('armor'));
-  let speed = line.length ? Math.min(...line.map((u) => u.speed)) : 0;
+  const isArmor = (b) => (b.unit.type ?? []).includes('armor');
+  const hasArmor = line.some(isArmor);
+  const movers = bats.filter((x) => x.b.unit.affects_speed !== false);
+  let speed = movers.length ? Math.min(...movers.map((x) => x.s.speed)) : 0;
   if (hasArmor) speed *= pct(bonus, 'armorSpeed');
 
-  const width = sum(line, (u) => u.width);
-  const manpower = sum(all, (u) => u.mp);
-  const yearCost = 1 + 0.12 * Object.keys(YEAR_FACTOR).indexOf(String(design.year));
-  const ic = Math.round(sum(all, (u) => u.ic) * yearCost);
-  const supplyMod = 1 + sum(sup, (s) => s.supplyMod ?? 0);
-  const supply = sum(all, (u) => u.supply) * pct(bonus, 'supplyUse') * supplyMod;
-  const fuel = sum(all, (u) => u.fuel ?? 0);
-  const recon = sum(sup, (s) => s.recon ?? 0);
+  const width = sum(lineBats, (x) => x.s.width);
+  const manpower = sum(bats, (x) => x.s.manpower);
+  const ic = Math.round(sum(bats, (x) => x.s.ic));
+  const supplyFactor = 1 + sum(sup, (s) => s.unit.supply_consumption_factor ?? 0);
+  const supply = sum(bats, (x) => x.s.supply) * supplyFactor * pct(bonus, 'supplyUse');
+  const fuelFactor = 1 + sum(sup, (s) => s.unit.fuel_consumption_factor ?? 0);
+  const fuel = sum(bats, (x) => x.s.fuel) * fuelFactor;
+  const recon = sum(units, (b) => b.unit.recon ?? 0);
+  const reliability = bats.length ? Math.min(1, avg(bats.map((x) => x.s.reliability)) + sum(sup, (s) => s.unit.reliability_factor ?? 0)) : 1;
 
-  const effects = sup.flatMap((s) => s.effects ?? []);
+  const entrenchment = sum(units, (b) => b.unit.entrenchment ?? 0) + sum(lineBats, (x) => multsFor(x.b.unit, sup).entrenchment ?? 0);
+  const terrainAvg = (t, key) => (line.length ? sum(line, (b) => b.unit.terrain?.[t]?.[key] ?? 0) / line.length : 0)
+    + sum(sup, (s) => s.unit.terrain?.[t]?.[key] ?? 0);
 
   return {
     softAttack: soft, hardAttack: hardAtk, airAttack: air, defense, breakthrough,
     armor, piercing, hardness, hp, org, speed,
-    width, manpower, ic, supply, fuel, recon,
+    width, manpower, ic, supply, fuel, recon, reliability,
     lineCount: line.length, supportCount: sup.length,
-    effects,
-    entrenchBonus: sum(sup, (s) => s.entrench ?? 0),
-    riverBonus: sum(all, (u) => u.river ?? 0),
-    fortBonus: sum(sup, (s) => s.fort ?? 0),
-    casualtyMod: sum(sup, (s) => s.casualtyMod ?? 0),
-    terrainBonus: terrainBonus(line),
+    effects: sup.flatMap(supportEffects),
+    battalions: bats.map((x) => ({ id: x.b.id, name: x.b.name, ...x.s })),
+    entrenchment,
+    entrenchBonus: entrenchment / 10,
+    riverBonus: Math.max(0, terrainAvg('river', 'attack') + 0.2),
+    fortBonus: Math.max(0, terrainAvg('fort', 'attack')),
+    casualtyMod: -sum(sup, (s) => s.unit.casualty_trickleback ?? 0),
+    initiative: sum(sup, (s) => s.unit.initiative ?? 0),
+    terrainBonus: terrainBonus(line, sup),
     hasArmor,
-    hasSlowInfantry: line.some((u) => !(u.tags ?? []).includes('mobile') && !(u.tags ?? []).includes('armor') && u.speed < 6),
+    hasSlowInfantry: line.some((b) => !isArmor(b) && !b.unit.transport && b.unit.maximum_speed == null),
     softPerWidth: width ? soft / width : 0,
   };
 }
 
-function terrainBonus(line) {
-  // Average terrain attack bonus across line battalions (e.g. mountaineers in hills).
+function supportEffects(s) {
+  const u = s.unit;
+  const out = [];
+  if (u.entrenchment) out.push(`+${u.entrenchment} entrenchment`);
+  if (u.recon) out.push(`+${u.recon} recon`);
+  if (u.supply_consumption_factor) out.push(`${Math.round(u.supply_consumption_factor * 100)}% supply use`);
+  if (u.reliability_factor) out.push(`+${Math.round(u.reliability_factor * 100)}% reliability`);
+  if (u.initiative) out.push(`+${Math.round(u.initiative * 100)}% initiative`);
+  if (u.casualty_trickleback) out.push(`${Math.round(u.casualty_trickleback * 100)}% casualties return`);
+  if (u.suppression_factor) out.push(`+${Math.round(u.suppression_factor * 100)}% suppression`);
+  const bm = u.battalion_mult;
+  if (bm) for (const [k, v] of Object.entries(bm)) if (typeof v === 'number') out.push(`${v > 0 ? '+' : ''}${Math.round(v * 100)}% ${k.replace(/_/g, ' ')} (${String(bm.category).replace('category_', '').replace(/_/g, ' ')})`);
+  return out.map((t) => `${s.name}: ${t}`);
+}
+
+function terrainBonus(line, sup) {
+  // Average terrain attack modifier across line battalions, plus support companies.
   const out = {};
   if (!line.length) return out;
   for (const t of TERRAIN) {
-    const v = line.reduce((a, u) => a + (u.terrain?.[t.id] ?? 0), 0) / line.length;
+    const v = sum(line, (b) => b.unit.terrain?.[t.id]?.attack ?? 0) / line.length + sum(sup, (s) => s.unit.terrain?.[t.id]?.attack ?? 0);
     if (v) out[t.id] = v;
   }
   return out;
@@ -123,35 +236,29 @@ export function divisionAdvice(s) {
   if (s.piercing < 30 && s.hardAttack < 30) tips.push({ level: 'warn', text: 'Low hard attack and piercing — vulnerable to tanks. Consider anti-tank.' });
   if (s.org > 0 && s.org < 25) tips.push({ level: 'warn', text: 'Very low organization — this division will break quickly.' });
   if (s.hasArmor && s.hasSlowInfantry) tips.push({ level: 'warn', text: 'Foot infantry drags your tanks down to walking speed. Use motorized or mechanized.' });
+  if (s.reliability < 0.8) tips.push({ level: 'info', text: `Equipment reliability ${Math.round(s.reliability * 100)}% — a maintenance company helps.` });
   if (s.supply > 2.5) tips.push({ level: 'info', text: 'High supply use — make sure the front has the logistics for it.' });
   if (s.hasArmor && s.hardness < 0.5) tips.push({ level: 'info', text: 'Low hardness: soft attack will still hurt this armored division.' });
   if (!tips.length) tips.push({ level: 'ok', text: 'Solid design. No issues found.' });
   return tips;
 }
 
+/** HOI4 script for a division template, ready to paste into a mod or history file. */
 export function divisionTemplateCode(design) {
-  // HOI4 script for a division template, ready to paste into a mod or history file.
-  const ids = {
-    INF: 'infantry', MTN: 'mountaineers', MAR: 'marine', PAR: 'paratrooper', CAV: 'cavalry',
-    MOT: 'motorized', MEC: 'mechanized', LT: 'light_armor', MT: 'medium_armor', HT: 'heavy_armor',
-    SPG: 'medium_sp_artillery_brigade', TD: 'medium_tank_destroyer_brigade', ART: 'artillery_brigade',
-    RKT: 'rocket_artillery_brigade', AT: 'anti_tank_brigade', AA: 'anti_air_brigade',
-  };
-  const sids = {
-    ENG: 'engineer', REC: 'recon', ART: 'artillery', RKT: 'rocket_artillery', AA: 'anti_air', AT: 'anti_tank',
-    LOG: 'logistics_company', MNT: 'maintenance_company', SIG: 'signal_company', HOS: 'field_hospital', MP: 'military_police',
-  };
   const lines = [];
   lines.push('division_template = {');
   lines.push(`\tname = "${String(design.name ?? 'Division').replace(/"/g, "'")}"`);
   lines.push('\tregiments = {');
-  (design.grid ?? []).forEach((col, x) => col.forEach((id, y) => {
-    if (id) lines.push(`\t\t${ids[id] ?? id.toLowerCase()} = { x = ${x} y = ${y} }`);
+  (design.grid ?? []).forEach((col, x) => (col ?? []).forEach((id, y) => {
+    const u = lineId(id);
+    if (u) lines.push(`\t\t${u} = { x = ${x} y = ${y} }`);
   }));
   lines.push('\t}');
   lines.push('\tsupport = {');
-  (design.support ?? []).filter(Boolean).forEach((id, y) => lines.push(`\t\t${sids[id] ?? id.toLowerCase()} = { x = 0 y = ${y} }`));
+  (design.support ?? []).map(supportId).filter(Boolean).forEach((id, y) => lines.push(`\t\t${id} = { x = 0 y = ${y} }`));
   lines.push('\t}');
   lines.push('}');
   return lines.join('\n');
 }
+
+export { SUB_UNITS };

@@ -85,7 +85,7 @@ const round = (n) => (typeof n === 'number' ? Math.round(n * 1e6) / 1e6 : n);
 
 /** Which tech (and year) first unlocks each equipment, module and sub-unit. */
 function readUnlocks(game) {
-  const unlocks = { equipment: {}, module: {}, subunit: {} };
+  const unlocks = { equipment: {}, module: {}, subunit: {}, techYear: {} };
   const note = (bucket, id, tech, year) => {
     const cur = unlocks[bucket][id];
     if (!cur || (year ?? 9999) < (cur.year ?? 9999)) unlocks[bucket][id] = { tech, year };
@@ -96,6 +96,7 @@ function readUnlocks(game) {
       for (const [id, t] of techs.pairs()) {
         if (!(t instanceof Block)) continue;
         const year = typeof t.get('start_year') === 'number' ? t.get('start_year') : null;
+        unlocks.techYear[id] = year;
         for (const b of t.all('enable_equipments')) for (const x of asList(b)) note('equipment', x, id, year);
         for (const b of t.all('enable_equipment_modules')) for (const x of asList(b)) note('module', x, id, year);
         for (const b of t.all('enable_subunits')) for (const x of asList(b)) note('subunit', x, id, year);
@@ -414,6 +415,8 @@ export function importGame(gameDir) {
   const equipment = readEquipment(game, loc, unlocks);
   const { modules, categories } = readModules(game, loc, unlocks);
   const upgrades = readUpgrades(game, loc);
+  const upgradeTechs = {};
+  for (const u of Object.values(upgrades)) for (const t of Object.values(u.level_techs ?? {})) if (t) upgradeTechs[t] = unlocks.techYear[t] ?? null;
   const doctrines = readDoctrines(game, loc, units);
 
   mkdirSync(OUT, { recursive: true });
@@ -423,7 +426,7 @@ export function importGame(gameDir) {
     writeModule('units.js', header, { SUB_UNITS: units }),
     writeModule('equipment.js', header, { EQUIPMENT: equipment }),
     writeModule('modules.js', header, { MODULE_CATEGORIES: categories, MODULES: modules }),
-    writeModule('upgrades.js', header, { UPGRADES: upgrades }),
+    writeModule('upgrades.js', header, { UPGRADES: upgrades, UPGRADE_TECH_YEARS: upgradeTechs }),
     writeModule('doctrines.js', header, {
       DOCTRINE_FOLDERS: doctrines.folders, DOCTRINE_TRACKS: doctrines.tracks,
       GRAND_DOCTRINES: doctrines.grand, SUBDOCTRINES: doctrines.sub,

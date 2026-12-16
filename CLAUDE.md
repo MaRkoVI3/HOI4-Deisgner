@@ -23,13 +23,17 @@ It's deployed with Docker on a Raspberry Pi 5 (see `docs/RASPBERRY-PI.md`).
   bundler, so import paths must include `.js`.
 - Game data lives in `public/js/data/`. Stat formulas live in `public/js/calc/`
   as pure functions, which are shared by the pages and the tests. Change data or formulas
-  there, then run `npm test`. `test/calc.test.js` pins the presets that match the
-  original site (Panzer IV G, Bf 109E, Fletcher DD, 7/2 Infantry, frontage fit).
+  there, then run `npm test`. Formulas follow the game: `calc/designer.js` for
+  tanks/planes/ships (frames, slots, module rules, upgrades), `calc/division.js` for
+  battalions built from their equipment. `test/calc.test.js` and `test/designer.test.js`
+  pin values derived from the game files (7/2 Infantry, Panzer IV G, presets, frontage fit).
 - Pages (`public/js/pages/*.js`) export `mount(root)` and return a cleanup function.
   DOM is built with `h()` from `public/js/ui.js`.
-- Saved design shape: division `{ name, year, support[5], grid[5][5] }`;
-  tank/plane/ship `{ name, year, frame, modules: { slotId: optionId|null } }`.
-  Old saved designs must keep loading, so `normalize()` in each page drops unknown ids.
+- Saved design shape: division `{ name, year, support[5], grid[5][5], equipment? }` with
+  game sub-unit ids, `equipment` mapping a chassis archetype to a tank design;
+  tank/plane/ship `{ name, year, frame, modules: { slotId: moduleId|null }, upgrades }`
+  with game equipment/module ids. Old saved designs must keep loading: `normalize()` in
+  each page drops unknown ids, and `public/js/data/legacy.js` maps the old site ids.
 - The server enforces same-origin for writes (Origin check + JSON content type),
   hashes session tokens, and uses scrypt for passwords. Keep those properties.
 - Content-Security-Policy is set in `server/app.js`. Inline scripts are blocked,

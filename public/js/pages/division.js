@@ -1,30 +1,56 @@
 import { h, clear, icon, openPicker, statGroups, pinnedValues, adviceList, toast, fmt } from '../ui.js';
-import { BATTALIONS, SUPPORT, DIVISION_TEMPLATES, EQUIPMENT_YEARS, battalionById, supportById } from '../data/division.js';
-import { computeDivision, frontageFit, divisionAdvice, emptyGrid, divisionTemplateCode } from '../calc/division.js';
+import { BATTALIONS, SUPPORT, BATTALION_GROUPS, DIVISION_TEMPLATES, EQUIPMENT_YEARS, battalionById, supportById } from '../data/division.js';
+import { computeDivision, frontageFit, divisionAdvice, emptyGrid, divisionTemplateCode, lineId, supportId } from '../calc/division.js';
+import { kindOfFrame } from '../calc/designer.js';
+import { EQUIPMENT } from '../data/game.js';
+import { TANK_PRESETS } from '../data/presets.js';
+import { normalize as normalizeTank } from './equipment.js';
 import { doctrineTotals } from '../calc/doctrine.js';
 import { doctrineBar, sidebar, toolbar, yearPicker, consumeShare } from '../components.js';
 import * as store from '../store.js';
 import { gameIcon } from '../gameicons.js';
 
-// Game icon in a picker badge, with the short code as a fallback.
-const badge = (kind, id) => h('span', { class: 'badge' }, gameIcon(kind, id) ?? id);
+// Game icon in a picker badge, with the game's abbreviation as a fallback.
+const badge = (b) => h('span', { class: 'badge' }, gameIcon('unit', b.id) ?? b.unit.abbreviation ?? '·');
 
-const GROUP_CLASS = { Infantry: 'g-Infantry', Mobile: 'g-Mobile', Armor: 'g-Armor', 'Combat support': 'g-Combat' };
+const GROUP_CLASS = {
+  Infantry: 'g-Infantry', Mobile: 'g-Mobile', Armor: 'g-Armor', 'Combat support': 'g-Combat',
+  'Motorized support': 'g-Mobile', 'Armored support': 'g-Armor', Special: 'g-Combat',
+};
+const code = (b) => b.unit.abbreviation ?? b.id.slice(0, 4).toUpperCase();
+const tooLate = (b, year) => (b.year ?? 0) > year;
 
-function normalize(d) {
+/** Chassis archetypes the division's battalions need (the ones a tank design can fill). */
+function chassisNeeds(design) {
+  const out = new Map();
+  for (const id of [...design.grid.flat(), ...design.support]) {
+    const b = battalionById(id) ?? supportById(id);
+    for (const arch of Object.keys(b?.unit.need ?? {})) if (kindOfFrame(`${arch}_1`) === 'tank' || kindOfFrame(arch) === 'tank') out.set(arch, (out.get(arch) ?? []).concat(b.name));
+  }
+  return out;
+}
+
+export function normalize(d) {
   const grid = emptyGrid();
   (d?.grid ?? []).slice(0, 5).forEach((col, c) => (col ?? []).slice(0, 5).forEach((id, r) => {
-    grid[c][r] = battalionById(id) ? id : null;
+    grid[c][r] = lineId(id);
   }));
   const support = Array(5).fill(null);
   const seen = new Set();
-  (d?.support ?? []).slice(0, 5).forEach((id, i) => {
-    if (supportById(id) && !seen.has(id)) { support[i] = id; seen.add(id); }
+  (d?.support ?? []).slice(0, 5).forEach((raw, i) => {
+    const id = supportId(raw);
+    const kind = id && (supportById(id).unit.same_support_type ?? id);
+    if (id && !seen.has(kind)) { support[i] = id; seen.add(kind); }
   });
+  const equipment = {};
+  for (const [arch, t] of Object.entries(d?.equipment ?? {})) {
+    if (!t || typeof t !== 'object' || EQUIPMENT[t.frame]?.archetype !== arch) continue;
+    equipment[arch] = normalizeTank('tank', t);
+  }
   return {
     name: String(d?.name ?? 'New division').slice(0, 80),
     year: EQUIPMENT_YEARS.includes(d?.year) ? d.year : 1936,
-    support, grid,
+    support, grid, equipment,
   };
 }
 
@@ -41,6 +67,7 @@ export function mount(root) {
   const editor = h('section', { class: 'panel', 'aria-label': 'Division template' });
   const advisor = h('section', { class: 'panel' });
   const fit = h('section', { class: 'panel' });
+  const equipPanel = h('section', { class: 'panel', 'aria-label': 'Tank designs' });
   const statsPanel = h('section', { class: 'panel col-stats', 'aria-label': 'Division stats' });
 
   const nameInput = h('input', {
@@ -61,7 +88,7 @@ export function mount(root) {
 
   root.append(h('div', { class: 'layout-3' },
     side,
-    h('div', { class: 'stack' }, docBar, editor, h('div', { class: 'two-col' }, advisor, fit)),
+    h('div', { class: 'stack' }, docBar, editor, equipPanel, h('div', { class: 'two-col' }, advisor, fit)),
     statsPanel));
 
   function save() { store.draft.set('division', design); }
@@ -71,30 +98,37 @@ export function mount(root) {
     if (full) nameInput.value = design.name;
     side.refresh();
     renderEditor();
+    renderEquipment();
     renderStats();
   }
 
   function slotButton(id, label, onPick, group) {
     const b = id ? (group === 'Support' ? supportById(id) : battalionById(id)) : null;
-    const cls = b ? `slot filled ${group === 'Support' ? 'g-Support' : GROUP_CLASS[b.group]}` : 'slot';
-    return h('button', { class: cls, 'aria-label': `${label}: ${b ? b.name : 'empty'}`, 'aria-haspopup': 'dialog', onclick: onPick },
-      b ? [gameIcon(group === 'Support' ? 'support' : 'battalion', b.id, { cls: 'slot-icon' }), h('span', { class: 'code' }, b.id), h('span', { class: 'nm' }, b.name)] : icon('plus'));
+    const late = b && tooLate(b, design.year);
+    const cls = b ? `slot filled ${group === 'Support' ? 'g-Support' : GROUP_CLASS[b.group]}${late ? ' late' : ''}` : 'slot';
+    return h('button', {
+      class: cls, 'aria-label': `${label}: ${b ? b.name : 'empty'}`, 'aria-haspopup': 'dialog', onclick: onPick,
+      title: late ? `${b.name} needs research from ${b.year}` : b?.name,
+    },
+      b ? [gameIcon('unit', b.id, { cls: 'slot-icon' }), h('span', { class: 'code' }, code(b)), h('span', { class: 'nm' }, b.name)] : icon('plus'));
   }
 
   function pickBattalion(anchor, c, r) {
     const current = design.grid[c][r];
     openPicker(anchor, (close) => {
-      const groups = [...new Set(BATTALIONS.map((b) => b.group))];
       return h('div', {},
-        groups.map((g) => [
+        BATTALION_GROUPS.map((g) => [
           h('div', { class: 'picker-group' }, g),
-          BATTALIONS.filter((b) => b.group === g).map((b) => h('button', {
-            class: `pick ${GROUP_CLASS[g]}${b.id === current ? ' current' : ''}`,
-            onclick: () => { design.grid[c][r] = b.id; activeName = ''; close(); changed(); },
-          },
-            badge('battalion', b.id),
-            h('span', {}, h('span', { class: 't' }, b.name, h('span', { class: 'w' }, `w${b.width}`)), h('span', { class: 'd' }, b.desc)),
-            h('span'))),
+          BATTALIONS.filter((b) => b.group === g).map((b) => {
+            const late = tooLate(b, design.year);
+            return h('button', {
+              class: `pick ${GROUP_CLASS[g]}${b.id === current ? ' current' : ''}`, disabled: late,
+              onclick: () => { design.grid[c][r] = b.id; activeName = ''; close(); changed(); },
+            },
+              badge(b),
+              h('span', {}, h('span', { class: 't' }, b.name, h('span', { class: 'w' }, `w${b.width}`)), h('span', { class: 'd' }, b.desc), late && h('span', { class: 'why' }, `Not available until ${b.year}`)),
+              h('span', { class: 'meta' }, code(b)));
+          }),
         ]),
         current && h('button', { class: 'btn btn-ghost remove', onclick: () => { design.grid[c][r] = null; close(); changed(); } }, icon('x'), `Remove ${battalionById(current).name}`));
     });
@@ -105,14 +139,17 @@ export function mount(root) {
     openPicker(anchor, (close) => h('div', {},
       h('div', { class: 'picker-group' }, 'Support'),
       SUPPORT.map((s) => {
-        const used = design.support.includes(s.id) && s.id !== current;
+        const type = s.unit.same_support_type ?? s.id;
+        const used = design.support.some((x, j) => j !== i && x && (supportById(x).unit.same_support_type ?? x) === type);
+        const late = tooLate(s, design.year);
         return h('button', {
-          class: `pick g-Support${s.id === current ? ' current' : ''}`, disabled: used,
+          class: `pick g-Support${s.id === current ? ' current' : ''}`, disabled: used || late,
           onclick: () => { design.support[i] = s.id; activeName = ''; close(); changed(); },
         },
-          badge('support', s.id),
-          h('span', {}, h('span', { class: 't' }, s.name), h('span', { class: 'd' }, s.desc), used && h('span', { class: 'why' }, 'Already in this division')),
-          h('span'));
+          badge(s),
+          h('span', {}, h('span', { class: 't' }, s.name), h('span', { class: 'd' }, s.desc),
+            (used || late) && h('span', { class: 'why' }, used ? 'A company of this type is already in the division' : `Not available until ${s.year}`)),
+          h('span', { class: 'meta' }, code(s)));
       }),
       current && h('button', { class: 'btn btn-ghost remove', onclick: () => { design.support[i] = null; close(); changed(); } }, icon('x'), `Remove ${supportById(current).name}`)));
   }
@@ -134,6 +171,50 @@ export function mount(root) {
         }))),
     ];
     clear(gridBox, h('div', { class: 'grid-wrap' }, cols));
+  }
+
+  function tankChoices(arch) {
+    const fits = (t) => EQUIPMENT[t?.frame]?.archetype === arch;
+    const out = [];
+    const draft = store.draft.get('tank');
+    if (fits(draft)) out.push({ key: 'draft', label: `Open in tank designer: ${draft.name}`, data: draft });
+    store.listDesigns('tank').forEach((d, i) => { if (fits(d.data)) out.push({ key: `saved:${i}`, label: `Saved: ${d.name}`, data: { ...d.data, name: d.name } }); });
+    TANK_PRESETS.forEach((p, i) => { if (fits(p)) out.push({ key: `preset:${i}`, label: `Example: ${p.name}`, data: p }); });
+    return out;
+  }
+
+  function renderEquipment() {
+    const needs = chassisNeeds(design);
+    for (const arch of Object.keys(design.equipment)) if (!needs.has(arch)) delete design.equipment[arch];
+    if (!needs.size) { equipPanel.hidden = true; return; }
+    equipPanel.hidden = false;
+    const s = computeDivision(design);
+    const fielded = new Map(s.battalions.flatMap((b) => b.equipment).map((e) => [e.archetype, e]));
+    clear(equipPanel,
+      h('div', { class: 'panel-head' }, h('h2', { class: 'h2' }, 'Tank designs')),
+      h('p', { class: 'note' }, 'Armored battalions use these designs. Make your own in the tank designer and save it to pick it here.'),
+      h('div', { class: 'equip-list' }, [...needs].map(([arch, users]) => {
+        const choices = tankChoices(arch);
+        const current = design.equipment[arch];
+        const eq = fielded.get(arch);
+        const select = h('select', {
+          class: 'select', 'aria-label': `Design for ${users[0]}`,
+          onchange: (e) => {
+            if (e.target.value === 'current') return;
+            const pick = choices.find((x) => x.key === e.target.value);
+            if (pick) design.equipment[arch] = normalizeTank('tank', pick.data);
+            else delete design.equipment[arch];
+            activeName = ''; changed();
+          },
+        },
+          h('option', { value: '', selected: !current }, 'Game default for the year'),
+          current && h('option', { value: 'current', selected: true }, `Linked: ${current.name}`),
+          choices.map((c) => h('option', { value: c.key }, c.label)));
+        return h('div', { class: 'equip-row' },
+          gameIcon('equipment', eq?.id ?? arch, { cls: 'equip-icon' }),
+          h('div', { class: 'equip-txt' }, h('div', { class: 't' }, [...new Set(users)].join(', ')), h('div', { class: 's' }, eq ? `${eq.name}${eq.linked ? ' · linked design' : ' · game default'}` : '—')),
+          select);
+      })));
   }
 
   function renderStats() {
@@ -164,6 +245,7 @@ export function mount(root) {
         { label: 'Armor', value: s.armor, max: 150 },
         { label: 'Piercing', value: s.piercing, max: 150 },
         { label: 'Hardness', value: s.hardness, max: 1, pct: true },
+        { label: 'Reliability', value: s.reliability, max: 1, pct: true },
       ] },
       { title: 'Endurance', rows: [
         { label: 'HP', value: s.hp, max: 400 },
@@ -197,15 +279,18 @@ export function mount(root) {
   }
 
   const offDoc = store.on('doctrine', renderStats);
+  const offDesigns = store.on('designs', renderEquipment);
   const onImport = (e) => { design = normalize(e.detail); activeName = design.name; changed(true); };
   window.addEventListener('gs:import', onImport);
 
   renderEditor();
+  renderEquipment();
   renderStats();
   consumeShare('division', (data) => { design = normalize(data); activeName = design.name; changed(true); });
 
   return () => {
     offDoc();
+    offDesigns();
     docBar.cleanup?.();
     side.cleanup?.();
     window.removeEventListener('gs:import', onImport);

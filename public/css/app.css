@@ -200,7 +200,8 @@ button { cursor: pointer; }
 .pick .t { font-weight: 500; display: flex; gap: 8px; align-items: baseline; }
 .pick .w { font: 11px var(--mono); color: var(--muted); }
 .pick .d { color: var(--muted); font-size: 12.5px; }
-.pick .why { color: var(--bad); font-size: 12px; margin-top: 2px; }
+.pick .why { display: block; color: var(--bad); font-size: 12px; margin-top: 2px; }
+.pick .d { display: block; }
 .pick .meta { font: 11.5px/1.5 var(--mono); color: var(--muted); text-align: right; }
 .pick.g-Infantry .badge { color: var(--inf); }
 .pick.g-Mobile .badge { color: var(--mob); }
@@ -397,3 +398,26 @@ button { cursor: pointer; }
   .frame-btn { padding-right: 12px; }
   .frame-btn .frame-icon { display: none; }
 }
+
+/* ---- Game-data equipment designer ---- */
+.frame-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 12px; align-items: center; margin-bottom: 14px; }
+.frame-row .frames { grid-column: 1 / -1; }
+.frames.variants { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.frames.variants .frame-btn { min-height: 60px; }
+.frame-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.mod-btn.need { border-color: rgba(214, 106, 90, 0.65); }
+.upgrades { margin-top: 16px; display: grid; gap: 8px; }
+.upgrade { display: grid; grid-template-columns: 120px 64px minmax(0, 1fr); align-items: center; gap: 10px; }
+.upgrade .n { font-weight: 500; }
+.upgrade .v { font: 12px var(--mono); color: var(--muted); text-align: right; }
+.upgrade input[type='range'] { width: 100%; accent-color: var(--gold); }
+@media (max-width: 720px) { .upgrade { grid-template-columns: 1fr auto; } .upgrade input[type='range'] { grid-column: 1 / -1; } }
+
+/* ---- Division: linked tank designs ---- */
+.slot.late { outline: 1px dashed var(--bad); outline-offset: -3px; }
+.equip-list { display: grid; gap: 10px; }
+.equip-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) minmax(0, 260px); gap: 12px; align-items: center; }
+.equip-row .equip-icon { width: 64px; height: 32px; object-fit: contain; }
+.equip-row .t { font-weight: 600; }
+.equip-row .s { color: var(--muted); font-size: 13px; }
+@media (max-width: 720px) { .equip-row { grid-template-columns: 48px minmax(0, 1fr); } .equip-row .select { grid-column: 1 / -1; } }

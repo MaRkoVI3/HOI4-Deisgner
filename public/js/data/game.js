@@ -4,11 +4,11 @@
 import { SUB_UNITS } from './hoi4/units.js';
 import { EQUIPMENT } from './hoi4/equipment.js';
 import { MODULES, MODULE_CATEGORIES } from './hoi4/modules.js';
-import { UPGRADES } from './hoi4/upgrades.js';
+import { UPGRADES, UPGRADE_TECH_YEARS } from './hoi4/upgrades.js';
 import { GRAND_DOCTRINES, SUBDOCTRINES, DOCTRINE_TRACKS, DOCTRINE_FOLDERS } from './hoi4/doctrines.js';
 import { GAME_VERSION } from './hoi4/meta.js';
 
-export { SUB_UNITS, EQUIPMENT, MODULES, MODULE_CATEGORIES, UPGRADES, GRAND_DOCTRINES, SUBDOCTRINES, DOCTRINE_TRACKS, DOCTRINE_FOLDERS, GAME_VERSION };
+export { SUB_UNITS, EQUIPMENT, MODULES, MODULE_CATEGORIES, UPGRADES, UPGRADE_TECH_YEARS, GRAND_DOCTRINES, SUBDOCTRINES, DOCTRINE_TRACKS, DOCTRINE_FOLDERS, GAME_VERSION };
 
 const ARCHETYPE_ONLY = ['is_archetype', 'is_buildable', 'group_by'];
 const cache = new Map();
@@ -23,6 +23,20 @@ export function equipmentStats(id) {
   if (arch) {
     out = { ...arch, ...own };
     for (const k of ARCHETYPE_ONLY) delete out[k];
+    // Slots marked `inherit` (one by one, or all at once) come from the archetype.
+    if (own.module_slots && typeof own.module_slots === 'object') {
+      out.module_slots = {};
+      for (const [slot, def] of Object.entries(own.module_slots)) out.module_slots[slot] = def === 'inherit' ? arch.module_slots?.[slot] : def;
+    } else if (own.module_slots === 'inherit' || own.module_slots === undefined) {
+      out.module_slots = arch.module_slots;
+    }
+    if (own.default_modules && arch.default_modules) out.default_modules = { ...arch.default_modules, ...own.default_modules };
+  }
+  // Upgrades are declared once on the first variant and carry down the parent chain.
+  if (!out.upgrades) {
+    for (let p = own.parent, guard = 0; p && EQUIPMENT[p] && guard < 20; p = EQUIPMENT[p].parent, guard++) {
+      if (EQUIPMENT[p].upgrades) { out = { ...out, upgrades: EQUIPMENT[p].upgrades }; break; }
+    }
   }
   cache.set(id, out);
   return out;
