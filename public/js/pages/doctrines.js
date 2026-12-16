@@ -2,6 +2,7 @@ import { h, clear, icon } from '../ui.js';
 import { DOCTRINES, doctrineById, BONUS_LABELS } from '../data/doctrines.js';
 import { doctrineTotals, bonusList, setResearch } from '../calc/doctrine.js';
 import * as store from '../store.js';
+import { gameIcon } from '../gameicons.js';
 
 const bonusText = (bonus) => Object.entries(bonus).map(([k, v]) => {
   const meta = BONUS_LABELS[k];
@@ -25,7 +26,7 @@ export function mount(root) {
       h('div', { class: 'doc-choices' }, DOCTRINES.map((d) => h('button', {
         class: 'doc-choice', 'aria-pressed': String(d.id === doc.id),
         onclick: () => store.setDoctrine({ ...ds, active: d.id }),
-      }, h('span', { class: 't' }, d.name), h('span', { class: 's' }, d.blurb)))));
+      }, gameIcon('doctrine', d.id, { cls: 'doc-icon' }), h('span', { class: 't' }, d.name), h('span', { class: 's' }, d.blurb)))));
 
     let blocked = false;
     clear(tiers, doc.tiers.map((tier, i) => {
@@ -37,6 +38,7 @@ export function mount(root) {
           const on = research[i] === opt.id;
           return h('div', { class: `tier-opt${on ? ' on' : ''}${lockedTier ? ' locked' : ''}` },
             h('div', { class: 'top' },
+              gameIcon('doctrine', opt.id, { cls: 'opt-icon' }),
               h('span', { class: 't' }, opt.name),
               on && h('span', { class: 'check', 'aria-label': 'Researched' }, icon('check')),
               h('button', {

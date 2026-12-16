@@ -4,6 +4,10 @@ import { computeDivision, frontageFit, divisionAdvice, emptyGrid, divisionTempla
 import { doctrineTotals } from '../calc/doctrine.js';
 import { doctrineBar, sidebar, toolbar, yearPicker, consumeShare } from '../components.js';
 import * as store from '../store.js';
+import { gameIcon } from '../gameicons.js';
+
+// Game icon in a picker badge, with the short code as a fallback.
+const badge = (kind, id) => h('span', { class: 'badge' }, gameIcon(kind, id) ?? id);
 
 const GROUP_CLASS = { Infantry: 'g-Infantry', Mobile: 'g-Mobile', Armor: 'g-Armor', 'Combat support': 'g-Combat' };
 
@@ -74,7 +78,7 @@ export function mount(root) {
     const b = id ? (group === 'Support' ? supportById(id) : battalionById(id)) : null;
     const cls = b ? `slot filled ${group === 'Support' ? 'g-Support' : GROUP_CLASS[b.group]}` : 'slot';
     return h('button', { class: cls, 'aria-label': `${label}: ${b ? b.name : 'empty'}`, 'aria-haspopup': 'dialog', onclick: onPick },
-      b ? [h('span', { class: 'code' }, b.id), h('span', { class: 'nm' }, b.name)] : icon('plus'));
+      b ? [gameIcon(group === 'Support' ? 'support' : 'battalion', b.id, { cls: 'slot-icon' }), h('span', { class: 'code' }, b.id), h('span', { class: 'nm' }, b.name)] : icon('plus'));
   }
 
   function pickBattalion(anchor, c, r) {
@@ -88,7 +92,7 @@ export function mount(root) {
             class: `pick ${GROUP_CLASS[g]}${b.id === current ? ' current' : ''}`,
             onclick: () => { design.grid[c][r] = b.id; activeName = ''; close(); changed(); },
           },
-            h('span', { class: 'badge' }, b.id),
+            badge('battalion', b.id),
             h('span', {}, h('span', { class: 't' }, b.name, h('span', { class: 'w' }, `w${b.width}`)), h('span', { class: 'd' }, b.desc)),
             h('span'))),
         ]),
@@ -106,7 +110,7 @@ export function mount(root) {
           class: `pick g-Support${s.id === current ? ' current' : ''}`, disabled: used,
           onclick: () => { design.support[i] = s.id; activeName = ''; close(); changed(); },
         },
-          h('span', { class: 'badge' }, s.id),
+          badge('support', s.id),
           h('span', {}, h('span', { class: 't' }, s.name), h('span', { class: 'd' }, s.desc), used && h('span', { class: 'why' }, 'Already in this division')),
           h('span'));
       }),

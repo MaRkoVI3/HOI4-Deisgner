@@ -372,3 +372,28 @@ button { cursor: pointer; }
   .col-label .short { display: inline; }
   .schematic svg { width: 120px; }
 }
+
+/* ---- Game icons (public/assets/hoi4, see scripts/import-icons.mjs) ---- */
+.gicon { display: block; object-fit: contain; image-rendering: auto; flex: none; }
+.pick .badge:has(.gicon) { border: 0; padding: 0; display: flex; align-items: center; justify-content: center; min-height: 34px; }
+.pick .badge .gicon { max-width: 50px; max-height: 40px; }
+.slot .slot-icon { max-width: 70%; height: 40%; width: auto; margin-bottom: 3px; image-rendering: -webkit-optimize-contrast; }
+.slot:has(.slot-icon) .code { font-size: 12px; }
+.frame-btn { position: relative; padding-right: 64px; }
+.frame-btn .frame-icon { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); max-width: 56px; max-height: 40px; opacity: 0.85; }
+.frame-btn[aria-pressed='true'] .frame-icon { opacity: 1; }
+.schematic .frame-art { width: 180px; height: 84px; }
+.mod-btn:has(.mod-icon) { grid-template-columns: 44px minmax(0, 1fr) auto; }
+.mod-btn .mod-icon { grid-row: 1 / span 2; grid-column: 1; max-width: 44px; max-height: 36px; justify-self: center; }
+.mod-btn:has(.mod-icon) .k, .mod-btn:has(.mod-icon) .n { grid-column: 2; }
+.mod-btn:has(.mod-icon) .c { grid-column: 3; }
+.doc-choice { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; align-items: center; }
+.doc-choice .doc-icon { grid-row: 1 / span 2; width: 52px; height: 52px; }
+.doc-choice > :not(.doc-icon) { grid-column: 2; }
+.tier-opt .opt-icon { width: 36px; height: 36px; }
+.doctrine-row .docbar-icon { width: 28px; height: 28px; }
+@media (max-width: 720px) {
+  .schematic .frame-art { width: 120px; height: 56px; }
+  .frame-btn { padding-right: 12px; }
+  .frame-btn .frame-icon { display: none; }
+}

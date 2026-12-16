@@ -28,10 +28,15 @@ export function equipmentStats(id) {
   return out;
 }
 
-/** Variants of an archetype, oldest first. */
+/**
+ * Variants of an archetype, oldest first. Some archetypes also own premade
+ * designs (light_tank_equipment_2 under light_tank_chassis); when variants named
+ * after the archetype exist (light_tank_chassis_2), only those are returned.
+ */
 export function variantsOf(archetype) {
-  return Object.values(EQUIPMENT)
-    .filter((e) => e.archetype === archetype && e.id !== archetype)
+  const all = Object.values(EQUIPMENT).filter((e) => e.archetype === archetype && e.id !== archetype);
+  const named = all.filter((e) => e.id.startsWith(`${archetype}_`));
+  return (named.length ? named : all)
     .sort((a, b) => (a.year ?? 0) - (b.year ?? 0) || a.id.localeCompare(b.id))
     .map((e) => equipmentStats(e.id));
 }

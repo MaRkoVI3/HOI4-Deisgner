@@ -4,6 +4,7 @@
 import { h, icon, clear, toast, modal, copyText, download, slug } from './ui.js';
 import { DOCTRINES } from './data/doctrines.js';
 import { doctrineTotals, bonusSummary } from './calc/doctrine.js';
+import { gameIcon } from './gameicons.js';
 import * as store from './store.js';
 import { navigate } from './router.js';
 
@@ -18,6 +19,7 @@ export function doctrineBar() {
     }, DOCTRINES.map((d) => h('option', { value: d.id, selected: d.id === ds.active }, d.name)));
     clear(root,
       h('div', { class: 'doctrine-row' },
+        gameIcon('doctrine', ds.active, { cls: 'docbar-icon' }),
         h('span', { class: 'label-caps' }, 'Doctrine'),
         select,
         h('span', { class: 'researched' }, `${t.researched}/${t.total} researched`),

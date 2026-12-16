@@ -8,6 +8,7 @@ import { PLANE_PRESETS, DESIGN_YEARS as PLANE_YEARS } from '../data/planes.js';
 import { SHIP_PRESETS, DESIGN_YEARS as SHIP_YEARS } from '../data/ships.js';
 import { doctrineBar, sidebar, toolbar, yearPicker, consumeShare } from '../components.js';
 import * as store from '../store.js';
+import { gameIcon } from '../gameicons.js';
 
 const CONFIG = {
   tank: {
@@ -182,7 +183,7 @@ function mountDesigner(root, kind) {
             changed();
           },
         },
-          h('span', { class: 'badge' }, opt.id),
+          h('span', { class: 'badge' }, gameIcon(kind, opt.id, { slot: slot.id }) ?? opt.id),
           h('span', {}, h('span', { class: 't' }, opt.name), h('span', { class: 'd' }, opt.desc), why && h('span', { class: 'why' }, why)),
           h('span', { class: 'meta' }, `${c.ic} IC`, h('br'), `${c.wt} t`, h('br'), String(opt.year)));
       }),
@@ -205,7 +206,8 @@ function mountDesigner(root, kind) {
     clear(body,
       h('hr', { class: 'divider' }),
       h('figure', { class: 'schematic', style: { margin: 0 } },
-        h('span', { html: `<svg viewBox="0 0 180 84" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" role="img" aria-label="${frame.name} schematic">${SCHEMATIC[kind]}</svg>`, style: { display: 'contents' } }),
+        gameIcon(kind, frame.id, { year: design.year, alt: frame.name, cls: 'frame-art' })
+          ?? h('span', { html: `<svg viewBox="0 0 180 84" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" role="img" aria-label="${frame.name} schematic">${SCHEMATIC[kind]}</svg>`, style: { display: 'contents' } }),
         h('figcaption', {}, h('div', { class: 't' }, frame.name), h('div', { class: 's' }, cfg.bureau))),
       h('hr', { class: 'divider' }),
       h('div', { class: 'label-caps', style: { marginBottom: '10px' } }, cfg.frameLabel),
@@ -220,7 +222,7 @@ function mountDesigner(root, kind) {
           activeName = '';
           changed();
         },
-      }, h('span', { class: 'k' }, f.label), h('span', { class: 'n' }, f.name)))),
+      }, gameIcon(kind, f.id, { year: design.year, cls: 'frame-icon' }), h('span', { class: 'k' }, f.label), h('span', { class: 'n' }, f.name)))),
       h('div', { class: 'mod-grid' }, eq.slotsFor(kind).map((slot) => {
         const id = design.modules[slot.id];
         const opt = id ? slot.options.find((o) => o.id === id) : null;
@@ -230,6 +232,7 @@ function mountDesigner(root, kind) {
           class: `mod-btn${opt ? '' : ' empty'}`, 'aria-haspopup': 'dialog',
           'aria-label': `${label}: ${opt ? opt.name : 'empty'}`, onclick: () => pick(btn, slot),
         },
+          opt && gameIcon(kind, opt.id, { slot: slot.id, cls: 'mod-icon' }),
           h('span', { class: 'k' }, label),
           h('span', { class: 'n' }, opt ? opt.name : 'Nothing fitted'),
           h('span', { class: 'c' }, c ? `${c.ic} IC · ${c.wt} t` : 'fit'));

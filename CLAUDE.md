@@ -11,6 +11,10 @@ It's deployed with Docker on a Raspberry Pi 5 (see `docs/RASPBERRY-PI.md`).
 - `npm run import:hoi4 -- "<game folder>"`: regenerate `public/js/data/hoi4/` from an
   installed HOI4 (or set `HOI4_PATH`). The output is generated: never edit it by hand;
   read it through `public/js/data/game.js`. The parser is `scripts/pdx/parse.mjs`.
+- `npm run import:icons -- "<game folder>"`: extract icons (.dds → PNG) to
+  `public/assets/hoi4/` and write `public/js/data/hoi4/icons.js`. Run after import:hoi4.
+  Pages get icons through `gameIcon()` in `public/js/gameicons.js`, which also maps
+  the designers' own ids to game ids.
 
 ## Ground rules
 - Keep it dependency-free unless there's a strong reason: the Pi deploy has no
