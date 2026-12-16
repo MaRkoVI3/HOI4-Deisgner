@@ -2,7 +2,7 @@
 // sub-units (public/js/data/hoi4/units.js); this file groups them for the
 // picker and holds terrain and example templates.
 
-import { SUB_UNITS } from './game.js';
+import { SUB_UNITS, TERRAIN_TYPES } from './game.js';
 
 export const EQUIPMENT_YEARS = [1936, 1939, 1942, 1945];
 
@@ -28,16 +28,10 @@ export const SUPPORT = Object.values(SUB_UNITS)
 
 export const BATTALION_GROUPS = [...new Set(BATTALIONS.map((b) => b.group))];
 
-export const TERRAIN = [
-  { id: 'plains', name: 'Plains', width: 70, attack: 1.0 },
-  { id: 'desert', name: 'Desert', width: 75, attack: 1.0 },
-  { id: 'forest', name: 'Forest', width: 60, attack: 0.85 },
-  { id: 'hills', name: 'Hills', width: 60, attack: 0.75 },
-  { id: 'jungle', name: 'Jungle', width: 60, attack: 0.7 },
-  { id: 'marsh', name: 'Marsh', width: 50, attack: 0.6 },
-  { id: 'mountain', name: 'Mountain', width: 50, attack: 0.5 },
-  { id: 'urban', name: 'Urban', width: 96, attack: 0.7 },
-];
+// Land terrain from the game: base combat width, extra width per extra attack
+// direction, and the attack modifier for fighting there.
+const TERRAIN_ORDER = ['plains', 'desert', 'forest', 'hills', 'jungle', 'marsh', 'mountain', 'urban'];
+export const TERRAIN = TERRAIN_ORDER.filter((id) => TERRAIN_TYPES[id]).map((id) => TERRAIN_TYPES[id]);
 
 const grid = (cols) => {
   // cols: up to 5 arrays of sub-unit ids (top to bottom)

@@ -10,7 +10,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parse, Block } from './pdx/parse.mjs';
+import { parse, Block, yes } from './pdx/parse.mjs';
 import { readLocalisation, cleanText } from './pdx/loc.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -383,6 +383,92 @@ function readDoctrines(game, loc, units) {
   return { folders, tracks, grand, sub };
 }
 
+// ------------------------------------------------------------------ combat
+
+/** Trigger block → [{ key, op, value }], nested for NOT/OR/AND and other blocks. */
+function conditions(b) {
+  if (!(b instanceof Block)) return [];
+  return b.entries.filter((e) => e.key !== null).map((e) => ({
+    key: e.key, op: e.op,
+    value: e.value instanceof Block ? conditions(e.value) : e.value === 'yes' ? true : e.value === 'no' ? false : e.value,
+  }));
+}
+
+/** Combat tactics: who can pick them, how likely, what they do and what counters them. */
+function readTactics(game, loc) {
+  const root = readScript(join(game, 'common/combat_tactics.txt'));
+  const out = {};
+  for (const [id, b] of root.pairs()) {
+    if (!id.startsWith('tactic_') || !(b instanceof Block)) continue;
+    const base = b.get('base');
+    const weight = { factor: base instanceof Block ? base.get('factor', 1) : 1, modifiers: [] };
+    if (base instanceof Block) {
+      for (const m of base.all('modifier')) {
+        weight.modifiers.push({ add: m.get('add'), factor: m.get('factor'), when: conditions(m).filter((c) => c.key !== 'add' && c.key !== 'factor') });
+      }
+    }
+    const nums = b.numbers();
+    out[id] = {
+      id, name: cleanText(loc.get(id) ?? id, loc), desc: cleanText(loc.get(`${id}_desc`) ?? '', loc),
+      isAttacker: yes(b.get('is_attacker')), active: b.get('active') !== 'no',
+      trigger: conditions(b.get('trigger')), weight,
+      phase: b.get('phase') ?? null, displayPhase: b.get('display_phase') ?? null,
+      counteredBy: b.all('countered_by'),
+      attacker: nums.attacker ?? 0, defender: nums.defender ?? 0, combatWidth: nums.combat_width ?? 0,
+      attackerMovementSpeed: nums.attacker_movement_speed ?? 0,
+      attackerOrgDamage: nums.attacker_org_damage_modifier ?? 0, defenderOrgDamage: nums.defender_org_damage_modifier ?? 0,
+      picture: b.get('picture') ?? null,
+    };
+  }
+  const phases = root.get('phases');
+  return { tactics: out, phases: phases instanceof Block ? phases.list() : [] };
+}
+
+/** Land terrain types with their combat width and attack penalty. */
+function readTerrain(game, loc) {
+  const root = readScript(join(game, 'common/terrain/00_terrain.txt'));
+  const out = {};
+  for (const [id, b] of root.get('categories').pairs()) {
+    if (!(b instanceof Block) || yes(b.get('is_water')) || !b.has('combat_width')) continue;
+    const units = b.get('units');
+    out[id] = {
+      id, name: cleanText(loc.get(id) ?? id, loc),
+      width: b.get('combat_width'), supportWidth: b.get('combat_support_width') ?? 0,
+      attack: units instanceof Block ? units.get('attack', 0) : 0,
+      movementCost: b.get('movement_cost', 1),
+      enemyAirSuperiority: b.get('enemy_army_bonus_air_superiority_factor', 0),
+    };
+  }
+  return out;
+}
+
+/** The NMilitary defines the land combat model reads. */
+const COMBAT_DEFINE_KEYS = [
+  'LAND_COMBAT_STR_DICE_SIZE', 'LAND_COMBAT_ORG_DICE_SIZE', 'LAND_COMBAT_STR_ARMOR_ON_SOFT_DICE_SIZE', 'LAND_COMBAT_ORG_ARMOR_ON_SOFT_DICE_SIZE',
+  'LAND_COMBAT_STR_DAMAGE_MODIFIER', 'LAND_COMBAT_ORG_DAMAGE_MODIFIER', 'LAND_COMBAT_STR_ARMOR_DEFLECTION_FACTOR', 'LAND_COMBAT_ORG_ARMOR_DEFLECTION_FACTOR',
+  'BASE_CHANCE_TO_AVOID_HIT', 'CHANCE_TO_AVOID_HIT_AT_NO_DEF', 'TACTIC_SWAP_FREQUENCEY', 'INITIATIVE_PICK_COUNTER_ADVANTAGE_FACTOR',
+  'RIVER_CROSSING_PENALTY', 'RIVER_CROSSING_PENALTY_LARGE', 'BASE_FORT_PENALTY', 'MULTIPLE_COMBATS_PENALTY', 'DIG_IN_FACTOR',
+  'ENEMY_AIR_SUPERIORITY_IMPACT', 'ENEMY_AIR_SUPERIORITY_DEFENSE', 'ENEMY_AIR_SUPERIORITY_DEFENSE_STEEPNESS', 'BASE_NIGHT_ATTACK_PENALTY',
+  'EQUIPMENT_COMBAT_LOSS_FACTOR', 'REINFORCE_CHANCE', 'SPEED_REINFORCEMENT_BONUS', 'ARMY_INITIATIVE_REINFORCE_FACTOR',
+  'COMBAT_STACKING_START', 'COMBAT_STACKING_EXTRA', 'COMBAT_STACKING_PENALTY', 'COMBAT_OVER_WIDTH_PENALTY', 'COMBAT_OVER_WIDTH_PENALTY_MAX',
+  'PLANNING_DECAY', 'PLANNING_MAX', 'UNIT_DIGIN_CAP', 'COMBAT_MINIMUM_TIME', 'ENCIRCLED_PENALTY', 'COMBAT_SUPPLY_LACK_ATTACKER_ATTACK',
+  'COMBAT_SUPPLY_LACK_ATTACKER_DEFEND', 'COMBAT_SUPPLY_LACK_DEFENDER_ATTACK', 'COMBAT_SUPPLY_LACK_DEFENDER_DEFEND',
+  'PIERCING_THRESHOLDS', 'PIERCING_THRESHOLD_DAMAGE_VALUES',
+];
+function readCombatDefines(game) {
+  const src = readFileSync(join(game, 'common/defines/00_defines.lua'), 'utf8');
+  const start = src.indexOf('NMilitary = {');
+  const end = src.indexOf('\nNAir = {', start);
+  const body = src.slice(start, end > 0 ? end : undefined).replace(/--[^\n]*/g, '');
+  const out = {};
+  for (const key of COMBAT_DEFINE_KEYS) {
+    const m = body.match(new RegExp(`\\b${key}\\s*=\\s*(\\{[^}]*\\}|-?[\\d.]+)`));
+    if (!m) { warnings.push(`define ${key} not found`); continue; }
+    out[key] = m[1].startsWith('{') ? m[1].slice(1, -1).split(',').map((x) => x.trim()).filter(Boolean).map(Number) : Number(m[1]);
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------ writing
 
 function gameVersion(game) {
@@ -418,6 +504,9 @@ export function importGame(gameDir) {
   const upgradeTechs = {};
   for (const u of Object.values(upgrades)) for (const t of Object.values(u.level_techs ?? {})) if (t) upgradeTechs[t] = unlocks.techYear[t] ?? null;
   const doctrines = readDoctrines(game, loc, units);
+  const { tactics, phases } = readTactics(game, loc);
+  const terrain = readTerrain(game, loc);
+  const defines = readCombatDefines(game);
 
   mkdirSync(OUT, { recursive: true });
   const header = `v${version ?? '?'}`;
@@ -431,12 +520,14 @@ export function importGame(gameDir) {
       DOCTRINE_FOLDERS: doctrines.folders, DOCTRINE_TRACKS: doctrines.tracks,
       GRAND_DOCTRINES: doctrines.grand, SUBDOCTRINES: doctrines.sub,
     }),
+    writeModule('combat.js', header, { COMBAT_DEFINES: defines, TERRAIN_TYPES: terrain, TACTIC_PHASES: phases, TACTICS: tactics }),
   ];
   return {
     game, version, files, warnings: [...warnings],
     counts: {
       units: Object.keys(units).length, equipment: Object.keys(equipment).length, modules: Object.keys(modules).length,
       upgrades: Object.keys(upgrades).length, grandDoctrines: Object.keys(doctrines.grand).length, subdoctrines: Object.keys(doctrines.sub).length,
+      tactics: Object.keys(tactics).length, terrain: Object.keys(terrain).length,
     },
   };
 }

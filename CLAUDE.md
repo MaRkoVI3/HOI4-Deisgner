@@ -11,6 +11,8 @@ It's deployed with Docker on a Raspberry Pi 5 (see `docs/RASPBERRY-PI.md`).
 - `npm run import:hoi4 -- "<game folder>"`: regenerate `public/js/data/hoi4/` from an
   installed HOI4 (or set `HOI4_PATH`). The output is generated: never edit it by hand;
   read it through `public/js/data/game.js`. The parser is `scripts/pdx/parse.mjs`.
+  Besides units, equipment, modules and doctrines it writes `combat.js`: combat tactics,
+  terrain and the NMilitary defines that `calc/battle.js` simulates with.
 - `npm run import:icons -- "<game folder>"`: extract icons (.dds → PNG) to
   `public/assets/hoi4/` and write `public/js/data/hoi4/icons.js`. Run after import:hoi4.
   Pages get icons through `gameIcon()` in `public/js/gameicons.js`, which also maps

@@ -455,3 +455,25 @@ button { cursor: pointer; }
 .milestone.on { border-style: solid; border-color: var(--gold); }
 .eff-group { padding: 8px 0; border-top: 1px solid var(--line); }
 .eff-group .h3 { margin: 0 0 4px; font-size: 14px; }
+
+/* ---- Battle: stacks, odds, composition ---- */
+.stack-list { display: grid; gap: 8px; margin-bottom: 8px; }
+.div-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+.div-entry .count { display: flex; align-items: center; gap: 4px; }
+.div-entry .count .btn { padding: 4px 9px; min-width: 30px; }
+.div-entry .count .mono { min-width: 30px; text-align: center; }
+.odds-bar { display: flex; height: 28px; border: 1px solid var(--line-2); overflow: hidden; margin: 4px 0 6px; font: 600 12px var(--head); letter-spacing: 0.08em; text-transform: uppercase; }
+.odds-bar span { display: flex; align-items: center; padding: 0 10px; white-space: nowrap; overflow: hidden; }
+.odds-bar .a { background: rgba(232, 178, 74, 0.35); color: var(--text); }
+.odds-bar .s { background: var(--panel-3); }
+.odds-bar .d { background: rgba(143, 168, 216, 0.35); color: var(--text); justify-content: flex-end; margin-left: auto; }
+.div-states { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 3px; font-size: 12.5px; }
+.div-states li { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); }
+.div-states li .st { font-family: var(--mono); }
+.div-states li.st-retreated .st { color: var(--bad); }
+.div-states li.st-front .n { color: var(--text); }
+.side-foot { display: flex; flex-direction: column; gap: 2px; }
+.side-div + .side-div { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; }
+.compo { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.compo-item { display: inline-flex; align-items: center; gap: 2px; font: 12px var(--mono); color: var(--muted); }
+.compo-icon { height: 22px; width: auto; max-width: 44px; }

@@ -5,7 +5,7 @@ import { DIVISION_TEMPLATES } from '../public/js/data/division.js';
 import { doctrineTotals, defaultDoctrineState, normalizeDoctrine, setSub, setMastery, unitModifiers, activeEffects } from '../public/js/calc/doctrine.js';
 import { SUB_UNITS, SUBDOCTRINES } from '../public/js/data/game.js';
 import { TANK_PRESETS } from '../public/js/data/presets.js';
-import { simulateBattle } from '../public/js/calc/battle.js';
+import { simulateBattle, battleOdds, attackModifier, piercingFactor, antiAirShield, availableTactics, MAX_HOURS } from '../public/js/calc/battle.js';
 
 const doctrine = doctrineTotals(defaultDoctrineState());
 const { bonus } = doctrine;
@@ -73,9 +73,10 @@ test('old division saves (site codes) still compute', () => {
   assert.equal(divisionTemplateCode(old), divisionTemplateCode({ ...DIVISION_TEMPLATES[0], name: 'Old' }));
 });
 
-test('frontage fit matches the original site for a 20-width division', () => {
+test('frontage fit uses the game terrain widths', () => {
   const fit = Object.fromEntries(frontageFit(20).map((f) => [f.terrain.id, `${f.count}x${Math.round(f.usage * 100)}`]));
-  assert.deepEqual(fit, { plains: '3x86', desert: '4x90', forest: '3x100', hills: '3x100', jungle: '3x100', marsh: '2x80', mountain: '2x80', urban: '5x94' });
+  // plains/desert/hills 70, forest/jungle 60, marsh/mountain 50, urban 80
+  assert.deepEqual(fit, { plains: '3x86', desert: '3x86', forest: '3x100', hills: '3x86', jungle: '3x100', marsh: '2x80', mountain: '2x80', urban: '4x100' });
 });
 
 test('HOI4 template export lists every battalion', () => {
@@ -84,14 +85,51 @@ test('HOI4 template export lists every battalion', () => {
   assert.equal(code.match(/artillery_brigade = /g).length, 2);
 });
 
+const side = (ids, extra = {}) => ({ divisions: ids.map((i) => ({ ...computeDivision(DIVISION_TEMPLATES[i], doctrine), name: DIVISION_TEMPLATES[i].name })), skill: 3, tactics: doctrine.tactics, ...extra });
+const field = { terrain: 'plains', entrenchment: 2, fort: 0, river: false, directions: 1 };
+
 test('battle simulation is deterministic and plausible', () => {
-  const mk = (t) => ({ ...computeDivision(t, doctrine), name: t.name });
-  const field = { terrain: 'plains', entrenchment: 2, fort: 0, river: false };
-  const a = simulateBattle(mk(DIVISION_TEMPLATES[2]), mk(DIVISION_TEMPLATES[1]), field, bonus, 1941);
-  const b = simulateBattle(mk(DIVISION_TEMPLATES[2]), mk(DIVISION_TEMPLATES[1]), field, bonus, 1941);
+  const a = simulateBattle(side([2, 2]), side([1, 1, 1]), field, 1941);
+  const b = simulateBattle(side([2, 2]), side([1, 1, 1]), field, 1941);
   assert.deepEqual(a, b);
-  assert.equal(a.outcome, 'attacker');
-  assert.ok(a.hours > 3 && a.hours < 72);
-  const weak = simulateBattle(mk(DIVISION_TEMPLATES[6]), mk(DIVISION_TEMPLATES[0]), field, bonus, 1941);
-  assert.equal(weak.outcome, 'defender');
+  assert.ok(a.hours >= 4 && a.hours < MAX_HOURS);
+  assert.ok(a.log.some((l) => l.kind === 'Tactic'));
+  // Equal infantry attacking dug-in infantry fails; a panzer division breaks a 7/2.
+  assert.ok(battleOdds(side([0]), side([0]), field, 40).attackerWin < 0.1);
+  assert.ok(battleOdds(side([3]), side([0]), field, 40).attackerWin > 0.9);
+  assert.ok(battleOdds(side([6]), side([0]), field, 40).attackerWin < 0.1);
+});
+
+test('terrain, rivers and forts slow the attacker down', () => {
+  const open = battleOdds(side([3]), side([0]), field, 40);
+  const hard = battleOdds(side([3]), side([0]), { ...field, terrain: 'forest', river: true, fort: 2, entrenchment: 5 }, 40);
+  assert.ok(hard.medianHours > open.medianHours);
+  assert.ok(attackModifier({}, {}, { ...field, terrain: 'mountain' }).total < attackModifier({}, {}, field).total);
+});
+
+test('overstacked divisions wait in reserve and reinforce later', () => {
+  const r = simulateBattle(side([2, 2, 2, 2]), side([0]), { ...field, terrain: 'marsh' }, 7);
+  assert.equal(r.frontage, 50);
+  assert.ok(r.attacker.divisions.some((d) => d.joinedAt === null || d.joinedAt > 0) || r.log.some((l) => l.kind === 'Reinforce'));
+});
+
+test('piercing and air superiority follow the game defines', () => {
+  assert.equal(piercingFactor(100, 50), 1);
+  assert.equal(piercingFactor(40, 50), 0.8);
+  assert.equal(piercingFactor(10, 50), 0.5);
+  assert.equal(piercingFactor(10, 0), 1);
+  assert.ok(antiAirShield(0) === 0 && antiAirShield(30) > 0.15 && antiAirShield(1e6) <= 0.75);
+  const contested = battleOdds(side([2]), side([0]), field, 40);
+  const skies = battleOdds(side([2]), side([0]), { ...field, air: 'attacker' }, 40);
+  assert.ok(skies.attackerWin >= contested.attackerWin);
+});
+
+test('every tactic trigger only uses conditions the simulator understands or treats as false', () => {
+  const ctx = { isAttacker: true, phase: null, skill: 3, skillAdvantage: 0, hardness: 0, artilleryRatio: 0.2, unitTypes: new Set(), terrain: 'plains', river: false, frontageFull: true, hasReserves: true, currentTactic: null };
+  const opts = availableTactics(ctx);
+  assert.ok(opts.some((o) => o.tactic.id === 'tactic_basic_attack'));
+  assert.ok(opts.some((o) => o.tactic.id === 'tactic_assault'));
+  assert.ok(!opts.some((o) => o.tactic.id === 'tactic_unexpected_thrust'));
+  assert.ok(availableTactics(ctx, ['tactic_unexpected_thrust']).some((o) => o.tactic.id === 'tactic_unexpected_thrust'));
+  assert.ok(!availableTactics({ ...ctx, isAttacker: false }).some((o) => o.tactic.isAttacker));
 });
