@@ -1,24 +1,16 @@
 {
-  "name": "generalstaff",
-  "version": "0.0.0",
+  "name": "general-staff",
+  "version": "2.0.0",
+  "description": "Hearts of Iron IV division, tank, plane and ship designer with doctrines and a battle simulator. Self-hosted, no dependencies.",
   "private": true,
-  "workspaces": [
-    "apps/*",
-    "packages/*"
-  ],
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
-    "build": "turbo run build",
-    "dev": "turbo run dev",
-    "typecheck": "turbo run typecheck",
-    "test": "turbo run test",
-    "lint": "turbo run lint"
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "dev": "node --disable-warning=ExperimentalWarning --watch server/index.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
   },
-  "devDependencies": {
-    "turbo": "^2.0.0",
-    "typescript": "^5.3.0"
-  },
-  "packageManager": "pnpm@9.0.0",
-  "dependencies": {
-    "zod": "^4.6.7"
-  }
+  "license": "MIT"
 }

@@ -1,0 +1,29 @@
+# Notes for Claude Code
+
+General Staff is a HOI4 designer: a no-build front end in `public/` and a
+zero-dependency Node server in `server/` with SQLite via `node:sqlite`.
+It's deployed with Docker on a Raspberry Pi 5 (see `docs/RASPBERRY-PI.md`).
+
+## Commands
+- `npm start`: serve on :3000 (`PORT`, `DATA_DIR` env vars)
+- `npm run dev`: same, restarts on server file changes
+- `npm test`: `node --test` over `test/*.test.js`
+
+## Ground rules
+- Keep it dependency-free unless there's a strong reason: the Pi deploy has no
+  `npm install` step. If you add a package, update the Dockerfile too.
+- The front end is plain ES modules loaded directly by the browser. There's no
+  bundler, so import paths must include `.js`.
+- Game data lives in `public/js/data/`. Stat formulas live in `public/js/calc/`
+  as pure functions, which are shared by the pages and the tests. Change data or formulas
+  there, then run `npm test`. `test/calc.test.js` pins the presets that match the
+  original site (Panzer IV G, Bf 109E, Fletcher DD, 7/2 Infantry, frontage fit).
+- Pages (`public/js/pages/*.js`) export `mount(root)` and return a cleanup function.
+  DOM is built with `h()` from `public/js/ui.js`.
+- Saved design shape: division `{ name, year, support[5], grid[5][5] }`;
+  tank/plane/ship `{ name, year, frame, modules: { slotId: optionId|null } }`.
+  Old saved designs must keep loading, so `normalize()` in each page drops unknown ids.
+- The server enforces same-origin for writes (Origin check + JSON content type),
+  hashes session tokens, and uses scrypt for passwords. Keep those properties.
+- Content-Security-Policy is set in `server/app.js`. Inline scripts are blocked,
+  so don't add `<script>` blocks or `on*=` attributes to HTML.

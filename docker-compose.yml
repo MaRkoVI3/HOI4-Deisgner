@@ -1,0 +1,15 @@
+services:
+  general-staff:
+    build: .
+    image: general-staff:latest
+    container_name: general-staff
+    restart: unless-stopped
+    ports:
+      - "${HOST_PORT:-8080}:3000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATA_DIR: /app/data
+    volumes:
+      - ./data:/app/data
