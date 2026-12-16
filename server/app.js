@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { join, normalize, extname, sep } from 'node:path';
 import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { openDb } from './db.js';
 import * as auth from './auth.js';
 
@@ -24,6 +25,8 @@ const MIME = {
   '.txt': 'text/plain; charset=utf-8',
   '.webmanifest': 'application/manifest+json',
 };
+// Text types worth compressing (the generated game data is ~1 MB of JS).
+const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.svg', '.json', '.txt', '.webmanifest']);
 
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
@@ -312,7 +315,8 @@ export function createApp({ dataDir = './data', publicDir, env = process.env, lo
     let entry = cache.get(key);
     if (!entry) {
       const body = await readFile(file);
-      entry = { body, etag: `"${createHash('sha1').update(body).digest('base64url').slice(0, 16)}"` };
+      const gz = COMPRESSIBLE.has(extname(file)) && body.length > 1024 ? gzipSync(body, { level: 9 }) : null;
+      entry = { body, gz: gz && gz.length < body.length ? gz : null, etag: `"${createHash('sha1').update(body).digest('base64url').slice(0, 16)}"` };
       cache.set(key, entry);
     }
     const ext = extname(file);
@@ -320,14 +324,17 @@ export function createApp({ dataDir = './data', publicDir, env = process.env, lo
       'Content-Type': MIME[ext] ?? 'application/octet-stream',
       'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300, must-revalidate',
       ETag: entry.etag,
+      Vary: 'Accept-Encoding',
       ...SECURITY_HEADERS,
     };
     if (req.headers['if-none-match'] === entry.etag) {
       res.writeHead(304, headers);
       return res.end();
     }
-    res.writeHead(200, { ...headers, 'Content-Length': entry.body.length });
-    res.end(req.method === 'HEAD' ? undefined : entry.body);
+    const gzip = entry.gz && /\bgzip\b/.test(req.headers['accept-encoding'] ?? '');
+    const body = gzip ? entry.gz : entry.body;
+    res.writeHead(200, { ...headers, ...(gzip ? { 'Content-Encoding': 'gzip' } : {}), 'Content-Length': body.length });
+    res.end(req.method === 'HEAD' ? undefined : body);
   }
 
   const server = createServer(async (req, res) => {

@@ -108,3 +108,20 @@ test('google sign-in is off without config', async () => {
   assert.equal((await c('/api/config')).body.google, false);
   assert.equal((await c('/api/auth/google')).status, 404);
 });
+
+test('gzips large text files when the client accepts it', async () => {
+  const { request } = await import('node:http');
+  const get = (headers) => new Promise((ok, fail) => {
+    request(`${base}/js/data/hoi4/equipment.js`, { headers }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => ok({ res, size: Buffer.concat(chunks).length }));
+    }).on('error', fail).end();
+  });
+  const plain = await get({});
+  const gz = await get({ 'Accept-Encoding': 'gzip, deflate' });
+  assert.equal(plain.res.headers['content-encoding'], undefined);
+  assert.equal(gz.res.headers['content-encoding'], 'gzip');
+  assert.equal(gz.res.headers.vary, 'Accept-Encoding');
+  assert.ok(gz.size * 5 < plain.size, `gzip ${gz.size} vs plain ${plain.size}`);
+});

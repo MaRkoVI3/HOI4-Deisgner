@@ -8,6 +8,9 @@ It's deployed with Docker on a Raspberry Pi 5 (see `docs/RASPBERRY-PI.md`).
 - `npm start`: serve on :3000 (`PORT`, `DATA_DIR` env vars)
 - `npm run dev`: same, restarts on server file changes
 - `npm test`: `node --test` over `test/*.test.js`
+- `npm run import:hoi4 -- "<game folder>"`: regenerate `public/js/data/hoi4/` from an
+  installed HOI4 (or set `HOI4_PATH`). The output is generated: never edit it by hand;
+  read it through `public/js/data/game.js`. The parser is `scripts/pdx/parse.mjs`.
 
 ## Ground rules
 - Keep it dependency-free unless there's a strong reason: the Pi deploy has no
