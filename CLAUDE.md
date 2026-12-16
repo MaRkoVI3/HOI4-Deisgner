@@ -34,6 +34,9 @@ It's deployed with Docker on a Raspberry Pi 5 (see `docs/RASPBERRY-PI.md`).
   tank/plane/ship `{ name, year, frame, modules: { slotId: moduleId|null }, upgrades }`
   with game equipment/module ids. Old saved designs must keep loading: `normalize()` in
   each page drops unknown ids, and `public/js/data/legacy.js` maps the old site ids.
+- Doctrine state (stored as an opaque blob by the server): `{ v: 2, grand: { folder: id },
+  sub: { track: id|null }, mastery: { subId: n } }`. `normalizeDoctrine()` in
+  `calc/doctrine.js` also converts the old `{ active, research }` shape.
 - The server enforces same-origin for writes (Origin check + JSON content type),
   hashes session tokens, and uses scrypt for passwords. Keep those properties.
 - Content-Security-Policy is set in `server/app.js`. Inline scripts are blocked,

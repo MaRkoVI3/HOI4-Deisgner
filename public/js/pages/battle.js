@@ -41,8 +41,7 @@ export function mount(root) {
 
   function division(key) {
     const o = find(key);
-    const { bonus } = doctrineTotals(store.getDoctrine());
-    const s = computeDivision(o.data, bonus);
+    const s = computeDivision(o.data, doctrineTotals(store.getDoctrine()));
     return { ...s, name: o.name, year: o.data.year };
   }
 

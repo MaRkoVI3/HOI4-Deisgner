@@ -10,7 +10,7 @@ import { LEGACY_BATTALIONS as BATTALION_UNIT, LEGACY_SUPPORT as SUPPORT_UNIT, LE
 import { PRESETS } from '../public/js/data/presets.js';
 import { frameFamilies } from '../public/js/calc/designer.js';
 import { BATTALIONS, SUPPORT } from '../public/js/data/division.js';
-import { DOCTRINES } from '../public/js/data/doctrines.js';
+import { FOLDERS, grandsOf, tracksOf, subsForTrack } from '../public/js/calc/doctrine.js';
 
 function dds({ width, height, fourcc, body }) {
   const h = Buffer.alloc(128);
@@ -70,9 +70,14 @@ test('every icon path points at an extracted PNG', () => {
 test('the designers have a game icon for every battalion, frame, module and doctrine', () => {
   for (const b of BATTALIONS) assert.ok(gameIconSrc('unit', b.id), `battalion ${b.id} (${BATTALION_UNIT[b.id]})`);
   for (const s of SUPPORT) assert.ok(gameIconSrc('unit', s.id), `support ${s.id} (${SUPPORT_UNIT[s.id]})`);
-  for (const d of DOCTRINES) {
-    assert.ok(gameIconSrc('doctrine', d.id), `doctrine ${d.id} (${DOCTRINE_GRAND[d.id]})`);
-    for (const t of d.tiers) for (const o of t.options) assert.ok(gameIconSrc('doctrine', o.id), `doctrine option ${o.id}`);
+  for (const id of Object.keys(DOCTRINE_GRAND)) assert.ok(gameIconSrc('doctrine', id), `old doctrine id ${id}`);
+  for (const f of FOLDERS) {
+    assert.ok(gameIconSrc('doctrine', `folder:${f.id}`), `folder ${f.id}`);
+    for (const g of grandsOf(f.id)) assert.ok(gameIconSrc('doctrine', g.id), `grand doctrine ${g.id}`);
+    for (const tr of tracksOf(f.id)) {
+      assert.ok(gameIconSrc('doctrine', `track:${tr}`), `track ${tr}`);
+      for (const s of subsForTrack(tr)) assert.ok(gameIconSrc('doctrine', s.id), `subdoctrine ${s.id}`);
+    }
   }
   for (const kind of ['tank', 'plane', 'ship']) {
     for (const f of frameFamilies(kind)) assert.ok(f.variants.some((v) => gameIconSrc('equipment', v.id)), `${kind} frame ${f.archetype}`);

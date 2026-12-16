@@ -2,8 +2,7 @@
 // toolbar (save / share / export / clear) and the year picker.
 
 import { h, icon, clear, toast, modal, copyText, download, slug } from './ui.js';
-import { DOCTRINES } from './data/doctrines.js';
-import { doctrineTotals, bonusSummary } from './calc/doctrine.js';
+import { doctrineTotals, doctrineSummary, grandsOf, setGrand } from './calc/doctrine.js';
 import { gameIcon } from './gameicons.js';
 import * as store from './store.js';
 import { navigate } from './router.js';
@@ -14,17 +13,17 @@ export function doctrineBar() {
     const ds = store.getDoctrine();
     const t = doctrineTotals(ds);
     const select = h('select', {
-      class: 'select', 'aria-label': 'Active doctrine',
-      onchange: (e) => store.setDoctrine({ ...ds, active: e.target.value }),
-    }, DOCTRINES.map((d) => h('option', { value: d.id, selected: d.id === ds.active }, d.name)));
+      class: 'select', 'aria-label': 'Land grand doctrine',
+      onchange: (e) => store.setDoctrine(setGrand(ds, 'land', e.target.value)),
+    }, grandsOf('land').map((d) => h('option', { value: d.id, selected: d.id === ds.grand.land }, d.name)));
     clear(root,
       h('div', { class: 'doctrine-row' },
-        gameIcon('doctrine', ds.active, { cls: 'docbar-icon' }),
+        gameIcon('doctrine', ds.grand.land, { cls: 'docbar-icon' }),
         h('span', { class: 'label-caps' }, 'Doctrine'),
         select,
-        h('span', { class: 'researched' }, `${t.researched}/${t.total} researched`),
-        h('a', { class: 'link', href: '/doctrines', 'data-link': '' }, 'Research & edit')),
-      h('p', { class: 'doctrine-summary' }, bonusSummary(t.bonus) || 'No doctrine bonuses researched.'));
+        h('span', { class: 'researched' }, `${t.picked}/${t.total} tracks`),
+        h('a', { class: 'link', href: '/doctrines', 'data-link': '' }, 'Subdoctrines & mastery')),
+      h('p', { class: 'doctrine-summary' }, doctrineSummary(t) || 'No doctrine effects yet.'));
   };
   render();
   const off = store.on('doctrine', render);

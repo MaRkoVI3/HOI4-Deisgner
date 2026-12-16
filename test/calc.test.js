@@ -2,23 +2,46 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { computeDivision, frontageFit, divisionTemplateCode } from '../public/js/calc/division.js';
 import { DIVISION_TEMPLATES } from '../public/js/data/division.js';
-import { doctrineTotals, setResearch } from '../public/js/calc/doctrine.js';
-import { defaultDoctrineState } from '../public/js/data/doctrines.js';
+import { doctrineTotals, defaultDoctrineState, normalizeDoctrine, setSub, setMastery, unitModifiers, activeEffects } from '../public/js/calc/doctrine.js';
+import { SUB_UNITS, SUBDOCTRINES } from '../public/js/data/game.js';
 import { TANK_PRESETS } from '../public/js/data/presets.js';
 import { simulateBattle } from '../public/js/calc/battle.js';
 
-const { bonus } = doctrineTotals(defaultDoctrineState());
+const doctrine = doctrineTotals(defaultDoctrineState());
+const { bonus } = doctrine;
 const near = (a, b, tol) => assert.ok(Math.abs(a - b) <= tol, `${a} not within ${tol} of ${b}`);
 
-test('default doctrine matches the original site totals', () => {
-  assert.deepEqual(bonus, { org: 10, armorSpeed: 10, defense: 5, orgRecovery: 5, breakthrough: 35, softAttack: 5, supplyUse: -5 });
+test('Mobile Warfare grand doctrine gives planning speed and speed', () => {
+  assert.equal(doctrine.grand.id, 'new_mobile_warfare');
+  assert.equal(bonus.planningSpeed, 20);
+  near(doctrine.modifiers.army_speed_factor, 0.1, 1e-9);
+  const s = computeDivision(DIVISION_TEMPLATES[0], doctrine);
+  near(s.speed, 4.4, 1e-9);
 });
 
-test('tiers after an unresearched tier do not count', () => {
-  const s = setResearch(defaultDoctrineState(), 'mw', 1, 'mw2a'); // unresearch tier 2
-  const t = doctrineTotals(s);
-  assert.equal(t.researched, 1);
-  assert.deepEqual(t.bonus, { org: 5, armorSpeed: 5 });
+test('subdoctrine rewards unlock in order and milestones need full mastery', () => {
+  let st = setSub(defaultDoctrineState(), 'infantry', 'mobile_infantry');
+  const inf = SUB_UNITS.infantry;
+  assert.deepEqual(unitModifiers(activeEffects(st, ['land']), inf), { breakthrough: 0.1 });
+  st = setMastery(st, 'mobile_infantry', 2); // Modernized Cavalry, Infiltration (+10 org for all infantry)
+  assert.equal(unitModifiers(activeEffects(st, ['land']), inf).max_organisation, 10);
+  assert.ok(!activeEffects(st, ['land']).some((e) => e.kind === 'milestone'));
+  st = setMastery(st, 'mobile_infantry', 99);
+  assert.equal(st.mastery.mobile_infantry, SUBDOCTRINES.mobile_infantry.rewards.length);
+  assert.ok(activeEffects(st, ['land']).some((e) => e.kind === 'milestone'));
+  const with7 = computeDivision(DIVISION_TEMPLATES[0], doctrineTotals(st));
+  const without = computeDivision(DIVISION_TEMPLATES[0], doctrine);
+  assert.ok(with7.org > without.org && with7.breakthrough > without.breakthrough);
+});
+
+test('old doctrine state (site tiers) maps onto the new system', () => {
+  const old = { active: 'sf', research: { sf: ['sf1', 'sf2a', 'sf2b', null, null] } };
+  const st = normalizeDoctrine(old);
+  assert.equal(st.grand.land, 'superior_firepower');
+  assert.equal(st.sub.infantry, 'large_unit_tactics');
+  assert.equal(st.sub.combat_support, 'fire_concentration');
+  assert.deepEqual(normalizeDoctrine(st), st);
+  assert.deepEqual(normalizeDoctrine(null), defaultDoctrineState());
 });
 
 test('7/2 infantry adds up its game equipment', () => {
@@ -62,7 +85,7 @@ test('HOI4 template export lists every battalion', () => {
 });
 
 test('battle simulation is deterministic and plausible', () => {
-  const mk = (t) => ({ ...computeDivision(t, bonus), name: t.name });
+  const mk = (t) => ({ ...computeDivision(t, doctrine), name: t.name });
   const field = { terrain: 'plains', entrenchment: 2, fort: 0, river: false };
   const a = simulateBattle(mk(DIVISION_TEMPLATES[2]), mk(DIVISION_TEMPLATES[1]), field, bonus, 1941);
   const b = simulateBattle(mk(DIVISION_TEMPLATES[2]), mk(DIVISION_TEMPLATES[1]), field, bonus, 1941);

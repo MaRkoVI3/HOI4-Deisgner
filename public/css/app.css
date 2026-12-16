@@ -421,3 +421,37 @@ button { cursor: pointer; }
 .equip-row .t { font-weight: 600; }
 .equip-row .s { color: var(--muted); font-size: 13px; }
 @media (max-width: 720px) { .equip-row { grid-template-columns: 48px minmax(0, 1fr); } .equip-row .select { grid-column: 1 / -1; } }
+
+/* ---- Doctrines (1.20: grand doctrine, tracks, mastery) ---- */
+.doc-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.doc-tab { display: inline-flex; align-items: center; gap: 8px; background: transparent; border: 1px solid var(--line-2); padding: 8px 14px; font: 500 15px var(--head); letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.doc-tab[aria-selected='true'] { color: var(--text); border-color: var(--gold); background: var(--gold-bg); }
+.doc-tab .tab-icon { width: 24px; height: 24px; }
+.doc-choice .eff { grid-column: 2; }
+.eff { list-style: none; margin: 4px 0 0; padding: 0; font-size: 12.5px; color: var(--gold); display: grid; gap: 2px; }
+.eff li.neg { color: var(--bad); }
+.eff li.more { color: var(--muted); }
+.doc-track .panel-head { justify-content: flex-start; gap: 10px; }
+.doc-track .track-icon { width: 30px; height: 30px; }
+.sub-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
+.sub-opt { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: center; gap: 4px 10px; text-align: left; background: transparent; border: 1px solid var(--line-2); padding: 8px 10px; }
+.sub-opt .opt-icon { grid-row: 1 / span 2; width: 36px; height: 36px; }
+.sub-opt .t { font-weight: 600; font-size: 14px; }
+.sub-opt .dlc { grid-column: 2; font-size: 11px; color: var(--muted); }
+.sub-opt[aria-pressed='true'] { border-color: var(--gold); background: var(--gold-bg); }
+.sub-opt:disabled { opacity: 0.4; cursor: not-allowed; }
+.sub-detail { margin-top: 12px; display: grid; gap: 8px; }
+.sub-detail .d { color: var(--muted); font-size: 13px; margin: 0; }
+.rewards { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.reward { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 10px; align-items: start; padding: 6px 8px; border: 1px solid var(--line); }
+.reward .t { font-weight: 600; font-size: 14px; }
+.reward:not(.on) .eff { color: var(--muted); }
+.reward.on { border-color: rgba(215, 162, 63, 0.5); background: var(--gold-bg); }
+.reward-btn { width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 1px solid var(--line-2); background: var(--bg); font: 13px var(--mono); }
+.reward.on .reward-btn { border-color: var(--gold); color: var(--gold); }
+.reward-btn svg { width: 16px; height: 16px; }
+.milestone { margin-top: 12px; padding: 10px; border: 1px dashed var(--line-2); }
+.milestone:not(.on) .eff { color: var(--muted); }
+.milestone.on { border-style: solid; border-color: var(--gold); }
+.eff-group { padding: 8px 0; border-top: 1px solid var(--line); }
+.eff-group .h3 { margin: 0 0 4px; font-size: 14px; }

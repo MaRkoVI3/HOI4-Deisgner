@@ -3,7 +3,7 @@
 // designs and doctrine on the Pi, so they follow them to every device.
 
 import { api } from './api.js';
-import { defaultDoctrineState, DOCTRINES } from './data/doctrines.js';
+import { normalizeDoctrine } from './calc/doctrine.js';
 
 const listeners = new Map();
 export function on(event, fn) {
@@ -37,19 +37,6 @@ const state = {
   doctrine: normalizeDoctrine(ls.get('gs.doctrine', null)),
   serverDesigns: null, // { kind: [...] } when signed in
 };
-
-function normalizeDoctrine(s) {
-  const base = defaultDoctrineState();
-  if (!s || typeof s !== 'object') return base;
-  const out = { active: DOCTRINES.some((d) => d.id === s.active) ? s.active : base.active, research: { ...base.research } };
-  for (const d of DOCTRINES) {
-    const r = s.research?.[d.id];
-    if (Array.isArray(r) && r.length === d.tiers.length) {
-      out.research[d.id] = r.map((id, i) => (d.tiers[i].options.some((o) => o.id === id) ? id : null));
-    }
-  }
-  return out;
-}
 
 export const getUser = () => state.user;
 export const getConfig = () => state.config;

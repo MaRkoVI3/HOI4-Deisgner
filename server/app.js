@@ -322,7 +322,8 @@ export function createApp({ dataDir = './data', publicDir, env = process.env, lo
     const ext = extname(file);
     const headers = {
       'Content-Type': MIME[ext] ?? 'application/octet-stream',
-      'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300, must-revalidate',
+      // Code revalidates every time (cheap with the ETag) so a deploy never mixes old and new modules.
+      'Cache-Control': ['.html', '.js', '.mjs', '.css', '.json'].includes(ext) ? 'no-cache' : 'public, max-age=300, must-revalidate',
       ETag: entry.etag,
       Vary: 'Accept-Encoding',
       ...SECURITY_HEADERS,

@@ -218,8 +218,7 @@ export function mount(root) {
   }
 
   function renderStats() {
-    const { bonus } = doctrineTotals(store.getDoctrine());
-    const s = computeDivision(design, bonus);
+    const s = computeDivision(design, doctrineTotals(store.getDoctrine()));
     clear(strip,
       kv('Combat width', s.width, true),
       kv('Battalions', `${s.lineCount} + ${s.supportCount}`),

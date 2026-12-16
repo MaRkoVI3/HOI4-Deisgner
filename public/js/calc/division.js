@@ -13,7 +13,6 @@ import { SUB_UNITS, equipmentStats, variantsOf } from '../data/game.js';
 import { LEGACY_BATTALIONS, LEGACY_SUPPORT } from '../data/legacy.js';
 import { kindOfFrame, frameForYear, defaultDesign, autoFill, sanitize, computeDesign } from './designer.js';
 
-const pct = (b, k) => 1 + (b?.[k] ?? 0) / 100;
 const sum = (arr, f) => arr.reduce((a, x) => a + (f(x) ?? 0), 0);
 const avg = (arr) => (arr.length ? sum(arr, (x) => x) / arr.length : 0);
 
@@ -72,7 +71,11 @@ export function equipmentFor(archetype, year, linked = {}) {
 
 // ---------------------------------------------------------------- battalions
 
-/** One battalion's stats from its equipment. `mult` adds support bonuses per stat. */
+/**
+ * One battalion's stats from its equipment. `mult` holds stat modifiers from
+ * support companies and doctrine: attack/defense/speed/supply as fractions,
+ * organization, entrenchment, width and recon as flat values.
+ */
 export function battalionStats(unit, year, linked = {}, mult = {}) {
   const pieces = Object.entries(unit.need ?? {}).map(([arch, count]) => ({ arch, count, eq: equipmentFor(arch, year, linked) })).filter((p) => p.eq);
   const s = {};
@@ -83,16 +86,20 @@ export function battalionStats(unit, year, linked = {}, mult = {}) {
   const transport = unit.transport && pieces.find((p) => p.arch === unit.transport);
   const speeds = pieces.map((p) => p.eq.stats.maximum_speed).filter((v) => v > 0);
   const baseSpeed = transport?.eq.stats.maximum_speed ?? (speeds.length ? Math.min(...speeds) : 4);
-  s.speed = baseSpeed * (1 + (unit.maximum_speed ?? 0));
+  s.speed = baseSpeed * (1 + (unit.maximum_speed ?? 0) + (mult.maximum_speed ?? 0));
 
-  s.hp = (unit.max_strength ?? 0) * (1 + (mult.max_strength ?? 0));
-  s.org = unit.max_organisation ?? 0;
-  s.width = unit.combat_width ?? 0;
+  s.hp = (unit.max_strength ?? 0) * (1 + (mult.max_strength ?? 0) + (mult.max_strength_factor ?? 0));
+  s.org = Math.max(0, (unit.max_organisation ?? 0) + (mult.max_organisation ?? 0));
+  s.morale = (unit.default_morale ?? 0) + (mult.default_morale ?? 0);
+  s.width = Math.max(0, (unit.combat_width ?? 0) + (mult.combat_width ?? 0));
   s.manpower = unit.manpower ?? 0;
-  s.supply = unit.supply_consumption ?? 0;
+  s.supply = (unit.supply_consumption ?? 0) * (1 + (mult.supply_consumption ?? 0));
+  s.recon = (unit.recon ?? 0) + (mult.recon ?? 0);
+  s.entrenchment = (unit.entrenchment ?? 0) + (mult.entrenchment ?? 0);
+  s.initiative = (unit.initiative ?? 0) + (mult.initiative ?? 0);
   s.ic = sum(pieces, (p) => p.count * (p.eq.stats.build_cost_ic ?? 0));
   s.fuel = unit.own_equipment_fuel_consumption_mult === 0 ? 0 : sum(pieces, (p) => p.eq.stats.fuel_consumption ?? 0);
-  s.reliability = pieces.length ? Math.min(...pieces.map((p) => p.eq.stats.reliability ?? 1)) : 1;
+  s.reliability = (pieces.length ? Math.min(...pieces.map((p) => p.eq.stats.reliability ?? 1)) : 1) + (mult.reliability ?? 0);
   s.equipment = pieces.map((p) => ({ archetype: p.arch, count: p.count, id: p.eq.id, name: p.eq.name, linked: p.eq.linked }));
   return s;
 }
@@ -110,29 +117,32 @@ function multsFor(unit, support) {
 
 // ---------------------------------------------------------------- division
 
+const addMods = (a, b) => { const out = { ...a }; for (const [k, v] of Object.entries(b ?? {})) if (typeof v === 'number') out[k] = (out[k] ?? 0) + v; return out; };
+
 /**
- * Compute division stats. `bonus` is the active doctrine's bonus map
- * (percentages: softAttack, defense, breakthrough, org (flat), armorSpeed…).
+ * Compute division stats. `doctrine` is doctrineTotals() from calc/doctrine.js
+ * (its unit modifiers and country modifiers apply); leave it out for none.
  * `design.equipment` may link saved tank designs by chassis archetype.
  */
-export function computeDivision(design, bonus = {}) {
+export function computeDivision(design, doctrine = {}) {
+  const unitMods = doctrine.unitMods ?? (() => ({}));
+  const country = doctrine.modifiers ?? {};
   const year = Number(design.year) || 1936;
   const linked = design.equipment ?? {};
   const line = lineBattalions(design);
   const sup = supportCompanies(design);
   const units = [...line, ...sup];
   const bats = units.map((b) => {
-    const s = battalionStats(b.unit, year, linked, multsFor(b.unit, sup));
-    const isArt = b.unit.is_artillery_brigade || (b.unit.type ?? []).includes('artillery');
-    return { b, s, isArt, isLine: line.includes(b) };
+    const s = battalionStats(b.unit, year, linked, addMods(multsFor(b.unit, sup), unitMods(b.unit)));
+    return { b, s, isLine: line.includes(b) };
   });
   const lineBats = bats.filter((x) => x.isLine);
 
-  const soft = sum(bats, (x) => x.s.soft_attack * (x.isArt ? pct(bonus, 'artilleryAttack') : 1)) * pct(bonus, 'softAttack');
-  const hardAtk = sum(bats, (x) => x.s.hard_attack) * pct(bonus, 'hardAttack');
+  const soft = sum(bats, (x) => x.s.soft_attack);
+  const hardAtk = sum(bats, (x) => x.s.hard_attack);
   const air = sum(bats, (x) => x.s.air_attack);
-  const defense = sum(bats, (x) => x.s.defense) * pct(bonus, 'defense');
-  const breakthrough = sum(bats, (x) => x.s.breakthrough) * pct(bonus, 'breakthrough');
+  const defense = sum(bats, (x) => x.s.defense);
+  const breakthrough = sum(bats, (x) => x.s.breakthrough);
 
   const armorVals = bats.map((x) => x.s.armor_value);
   const armor = armorVals.some((a) => a > 0) ? 0.3 * Math.max(...armorVals) + 0.7 * avg(armorVals) : 0;
@@ -141,25 +151,25 @@ export function computeDivision(design, bonus = {}) {
   const hardness = avg(bats.map((x) => x.s.hardness));
 
   const hp = sum(bats, (x) => x.s.hp);
-  const org = units.length ? avg(bats.map((x) => x.s.org)) + (bonus.org ?? 0) : 0;
+  const org = units.length ? avg(bats.map((x) => x.s.org)) : 0;
+  const morale = units.length ? avg(bats.map((x) => x.s.morale)) : 0;
 
   const isArmor = (b) => (b.unit.type ?? []).includes('armor');
   const hasArmor = line.some(isArmor);
   const movers = bats.filter((x) => x.b.unit.affects_speed !== false);
-  let speed = movers.length ? Math.min(...movers.map((x) => x.s.speed)) : 0;
-  if (hasArmor) speed *= pct(bonus, 'armorSpeed');
+  const speed = (movers.length ? Math.min(...movers.map((x) => x.s.speed)) : 0) * (1 + (country.army_speed_factor ?? 0));
 
   const width = sum(lineBats, (x) => x.s.width);
   const manpower = sum(bats, (x) => x.s.manpower);
   const ic = Math.round(sum(bats, (x) => x.s.ic));
   const supplyFactor = 1 + sum(sup, (s) => s.unit.supply_consumption_factor ?? 0);
-  const supply = sum(bats, (x) => x.s.supply) * supplyFactor * pct(bonus, 'supplyUse');
+  const supply = sum(bats, (x) => x.s.supply) * (supplyFactor + (country.supply_consumption_factor ?? 0));
   const fuelFactor = 1 + sum(sup, (s) => s.unit.fuel_consumption_factor ?? 0);
   const fuel = sum(bats, (x) => x.s.fuel) * fuelFactor;
-  const recon = sum(units, (b) => b.unit.recon ?? 0);
+  const recon = sum(bats, (x) => x.s.recon);
   const reliability = bats.length ? Math.min(1, avg(bats.map((x) => x.s.reliability)) + sum(sup, (s) => s.unit.reliability_factor ?? 0)) : 1;
 
-  const entrenchment = sum(units, (b) => b.unit.entrenchment ?? 0) + sum(lineBats, (x) => multsFor(x.b.unit, sup).entrenchment ?? 0);
+  const entrenchment = sum(bats, (x) => x.s.entrenchment);
   const terrainAvg = (t, key) => (line.length ? sum(line, (b) => b.unit.terrain?.[t]?.[key] ?? 0) / line.length : 0)
     + sum(sup, (s) => s.unit.terrain?.[t]?.[key] ?? 0);
 
@@ -175,7 +185,8 @@ export function computeDivision(design, bonus = {}) {
     riverBonus: Math.max(0, terrainAvg('river', 'attack') + 0.2),
     fortBonus: Math.max(0, terrainAvg('fort', 'attack')),
     casualtyMod: -sum(sup, (s) => s.unit.casualty_trickleback ?? 0),
-    initiative: sum(sup, (s) => s.unit.initiative ?? 0),
+    initiative: sum(bats, (x) => x.s.initiative),
+    morale,
     terrainBonus: terrainBonus(line, sup),
     hasArmor,
     hasSlowInfantry: line.some((b) => !isArmor(b) && !b.unit.transport && b.unit.maximum_speed == null),
