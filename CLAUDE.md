@@ -15,6 +15,8 @@ It's deployed with Docker on a Raspberry Pi 5 (see `docs/RASPBERRY-PI.md`).
   terrain and the NMilitary defines that `calc/battle.js` simulates with.
 - `npm run import:icons -- "<game folder>"`: extract icons (.dds → PNG) to
   `public/assets/hoi4/` and write `public/js/data/hoi4/icons.js`. Run after import:hoi4.
+  It also extracts the interface textures in `public/assets/hoi4/ui/` (metal frames,
+  buttons, bars) that the HOI4 theme at the end of `public/css/app.css` uses.
   Pages get icons through `gameIcon()` in `public/js/gameicons.js`, which also maps
   the designers' own ids to game ids.
 
