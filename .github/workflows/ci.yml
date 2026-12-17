@@ -1,0 +1,79 @@
+# Tests on every push and pull request, plus a smoke test of the Docker image:
+# build it, start it, and wait for the health check to pass.
+name: CI
+
+on:
+  push:
+    branches: [main, pi-rebuild]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Check syntax of every server and script file
+        run: |
+          for f in $(git ls-files 'server/*.js' 'scripts/*.mjs' 'scripts/**/*.mjs'); do
+            node --check "$f"
+          done
+      - run: npm test
+
+  docker:
+    name: Docker smoke test
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: general-staff:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Start it and wait until healthy
+        run: |
+          docker run -d --name gs -p 3000:3000 general-staff:ci
+          for i in $(seq 1 30); do
+            status=$(docker inspect -f '{{.State.Health.Status}}' gs)
+            echo "health: $status"
+            if [ "$status" = healthy ]; then break; fi
+            sleep 2
+          done
+          [ "$status" = healthy ] || { docker logs gs; exit 1; }
+      - name: Pages, scripts and game assets are served
+        run: |
+          set -e
+          for path in / /battle /js/app.js /css/app.css /js/data/hoi4/combat.js /assets/hoi4/ui/window.png /api/health; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:3000$path")
+            echo "$code $path"
+            [ "$code" = 200 ]
+          done
+      - name: Writes without a same-origin header are refused
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+            -H 'Origin: https://evil.example' -d '{}' http://127.0.0.1:3000/api/auth/login)
+          echo "cross-origin login: $code"
+          [ "$code" = 403 ]
+      - name: Container logs
+        if: always()
+        run: docker logs gs || true

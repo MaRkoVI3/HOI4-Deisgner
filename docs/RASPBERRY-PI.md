@@ -72,6 +72,39 @@ git pull
 docker compose up -d --build
 ```
 
+### Or: use the image GitHub Actions builds
+
+Every push to `main` or `pi-rebuild` runs the tests and publishes an image for
+the Pi (arm64) and x86 to `ghcr.io/markovi3/hoi4-deisgner`, so the Pi doesn't
+have to build anything. The repository is private, so log in once:
+
+1. On GitHub: **Settings → Developer settings → Personal access tokens →
+   Tokens (classic)**, create a token with only the `read:packages` scope.
+2. On the Pi:
+
+   ```bash
+   echo <token> | docker login ghcr.io -u MaRkoVI3 --password-stdin
+   echo PULL_POLICY=always >> ~/general-staff/.env
+   ```
+
+From then on an update is just:
+
+```bash
+cd ~/general-staff
+docker compose up -d
+```
+
+`IMAGE_TAG` in `.env` picks the tag: `pi-rebuild` (the default), `main`, or a
+release such as `2.1.0` (from a `v2.1.0` git tag).
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every push and pull request: the tests on
+Node 22 and 24, then a smoke test that builds the image, waits for the health
+check, fetches the pages and game assets, and checks that cross-site writes are
+refused. `.github/workflows/docker.yml` publishes the image. Dependabot keeps
+the actions and the Node base image up to date.
+
 Your data in `data/` is untouched by updates.
 
 ## Backups

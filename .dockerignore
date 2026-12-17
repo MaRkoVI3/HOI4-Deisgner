@@ -5,3 +5,5 @@ test
 docs
 .env
 *.md
+.github
+.claude

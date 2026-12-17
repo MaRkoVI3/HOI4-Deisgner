@@ -3,6 +3,8 @@
 General Staff is a HOI4 designer: a no-build front end in `public/` and a
 zero-dependency Node server in `server/` with SQLite via `node:sqlite`.
 It's deployed with Docker on a Raspberry Pi 5 (see `docs/RASPBERRY-PI.md`).
+GitHub Actions (`.github/workflows/`) runs the tests and a Docker smoke test on every
+push, and publishes an amd64+arm64 image to ghcr.io. Keep `npm test` green.
 
 ## Commands
 - `npm start`: serve on :3000 (`PORT`, `DATA_DIR` env vars)

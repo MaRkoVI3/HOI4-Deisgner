@@ -1,0 +1,19 @@
+# Keeps the GitHub Actions and the Node base image up to date. The app itself
+# has no npm dependencies.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # Stay on an LTS line; bump the major version by hand.
+      - dependency-name: node
+        update-types: ['version-update:semver-major']

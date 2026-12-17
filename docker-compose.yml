@@ -1,7 +1,11 @@
+# By default the image is built here from the source (docker compose up -d --build).
+# Set PULL_POLICY=always in .env to use the image GitHub Actions publishes to
+# ghcr.io instead: then `docker compose up -d` fetches the newest one each time.
 services:
   general-staff:
+    image: ${IMAGE:-ghcr.io/markovi3/hoi4-deisgner}:${IMAGE_TAG:-pi-rebuild}
     build: .
-    image: general-staff:latest
+    pull_policy: ${PULL_POLICY:-build}
     container_name: general-staff
     restart: unless-stopped
     ports:
@@ -13,3 +17,8 @@ services:
       DATA_DIR: /app/data
     volumes:
       - ./data:/app/data
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
