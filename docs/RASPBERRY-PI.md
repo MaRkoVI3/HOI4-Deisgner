@@ -23,11 +23,10 @@ docker run --rm hello-world
 
 ```bash
 cd ~
-git clone -b pi-rebuild https://github.com/MaRkoVI3/HOI4-Deisgner.git general-staff
+git clone https://github.com/MaRkoVI3/HOI4-Deisgner.git general-staff
 cd general-staff
 ```
 
-(Once the `pi-rebuild` branch is merged into `main`, you can drop `-b pi-rebuild`.)
 
 ## 3. Configure
 
@@ -94,7 +93,7 @@ cd ~/general-staff
 docker compose up -d
 ```
 
-`IMAGE_TAG` in `.env` picks the tag: `pi-rebuild` (the default), `main`, or a
+`IMAGE_TAG` in `.env` picks the tag: `latest` (the default, built from `main`), `pi-rebuild`, or a
 release such as `2.1.0` (from a `v2.1.0` git tag).
 
 ## Continuous integration
