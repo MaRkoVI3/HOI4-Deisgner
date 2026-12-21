@@ -9,12 +9,15 @@ push, and publishes an amd64+arm64 image to ghcr.io. Keep `npm test` green.
 ## Commands
 - `npm start`: serve on :3000 (`PORT`, `DATA_DIR` env vars)
 - `npm run dev`: same, restarts on server file changes
-- `npm test`: `node --test` over `test/*.test.js`
+- `npm test`: `node --test` over `test/*.test.js`. `test/pages.test.js` mounts every page in
+  the small fake DOM in `test/helpers/fakedom.js` and clicks through it.
 - `npm run import:hoi4 -- "<game folder>"`: regenerate `public/js/data/hoi4/` from an
   installed HOI4 (or set `HOI4_PATH`). The output is generated: never edit it by hand;
   read it through `public/js/data/game.js`. The parser is `scripts/pdx/parse.mjs`.
   Besides units, equipment, modules and doctrines it writes `combat.js`: combat tactics,
-  terrain and the NMilitary defines that `calc/battle.js` simulates with.
+  terrain and the NMilitary defines that `calc/battle.js` simulates with, the land
+  leader skills and traits (`calc/leader.js`), and the NAir and NNavy defines that
+  `calc/airbattle.js` and `calc/navalbattle.js` use.
 - `npm run import:icons -- "<game folder>"`: extract icons (.dds → PNG) to
   `public/assets/hoi4/` and write `public/js/data/hoi4/icons.js`. Run after import:hoi4.
   It also extracts the interface textures in `public/assets/hoi4/ui/` (metal frames,

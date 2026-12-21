@@ -1,14 +1,18 @@
 # General Staff — Hearts of Iron IV designer
 
 Design HOI4 divisions, tanks, planes and ships, research land doctrines, and
-simulate land battles. It's self-hosted and built to run on a Raspberry Pi 5.
+simulate land, air and naval battles. It's self-hosted and built to run on a Raspberry Pi 5.
 
 - **Divisions**: 5 support slots plus a 5×5 battalion grid, 4 equipment years,
   7 templates, live stats, an advisor, terrain frontage fit, and export to an HOI4 `division_template`.
 - **Tanks / Planes / Ships**: chassis, airframe or hull plus module slots with
   year and size limits, weight or displacement budgets, presets and full stat panels.
 - **Doctrines**: 4 land doctrines with tiered research. The bonuses apply everywhere.
-- **Battle**: a seeded hour-by-hour land battle simulator with an org chart and combat log.
+- **Battle**: seeded simulators with odds over 100 runs, a battle report and a log.
+  - Land: hour by hour with the game's tactics, terrain and defines, plus generals
+    (skills and land traits from the game), troop experience and supply.
+  - Air: wings of your plane designs fight in 4-hour engagements for air superiority.
+  - Naval: task forces of your ship designs with screens, capital ships, carriers and submarines.
 - **Save / Share / Export / Compare** on every designer.
 - **Accounts**: email and password, plus optional Google sign-in. Signed-in users keep
   designs and doctrine on the server. Guests save in their browser, and those designs
@@ -76,4 +80,4 @@ land on or near the original numbers (for example, Panzer IV G, Bf 109E and
 Fletcher DD match exactly), but other combinations can differ slightly. All the
 numbers are in `public/js/data/` and `public/js/calc/` if you want to tune them.
 
-The battle simulator is approximate combat, not a patch-perfect prediction.
+The battle simulators are approximate combat, not patch-perfect predictions.

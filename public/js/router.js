@@ -7,6 +7,8 @@ const routes = {
   '/ships': { load: () => import('./pages/equipment.js').then((m) => m.page('ship')), title: 'Ship Designer — General Staff HOI4' },
   '/doctrines': { load: () => import('./pages/doctrines.js'), title: 'Doctrines — General Staff HOI4' },
   '/battle': { load: () => import('./pages/battle.js'), title: 'Land Battle Simulator — General Staff HOI4' },
+  '/battle/air': { load: () => import('./pages/airnaval.js').then((m) => m.page('air')), title: 'Air Battle Simulator — General Staff HOI4' },
+  '/battle/naval': { load: () => import('./pages/airnaval.js').then((m) => m.page('naval')), title: 'Naval Battle Simulator — General Staff HOI4' },
   '/auth': { load: () => import('./pages/auth.js'), title: 'Sign in — General Staff' },
 };
 
@@ -25,8 +27,10 @@ export async function render() {
   main.replaceChildren();
   document.title = route.title;
   for (const a of document.querySelectorAll('.nav a')) {
-    a.classList.toggle('active', a.getAttribute('href') === path);
-    if (a.getAttribute('href') === path) a.setAttribute('aria-current', 'page');
+    const href = a.getAttribute('href');
+    const on = href === path || (href !== '/' && path.startsWith(`${href}/`));
+    a.classList.toggle('active', on);
+    if (on) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
   cleanup = page.mount(main) ?? null;

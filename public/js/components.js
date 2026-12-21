@@ -161,3 +161,13 @@ export async function consumeShare(kind, apply) {
 }
 
 export function goSignIn() { navigate('/auth'); }
+
+/** Land / Air / Naval switcher at the top of the battle simulators. */
+export function battleTabs(active) {
+  const tab = (id, label, href) => h('a', {
+    class: `battle-tab${id === active ? ' active' : ''}`, href, 'data-link': '',
+    'aria-current': id === active ? 'page' : undefined,
+  }, label);
+  return h('nav', { class: 'battle-tabs', 'aria-label': 'Battle type' },
+    tab('land', 'Land battle', '/battle'), tab('air', 'Air battle', '/battle/air'), tab('naval', 'Naval battle', '/battle/naval'));
+}

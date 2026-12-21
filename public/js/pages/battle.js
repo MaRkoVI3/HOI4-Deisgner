@@ -7,7 +7,9 @@ import { DIVISION_TEMPLATES, TERRAIN } from '../data/division.js';
 import { computeDivision, lineBattalions, supportCompanies } from '../calc/division.js';
 import { doctrineTotals, normalizeDoctrine, grandsOf } from '../calc/doctrine.js';
 import { simulateBattle, battleOdds, attackModifier, frontageFor } from '../calc/battle.js';
-import { COMBAT_DEFINES } from '../data/game.js';
+import { COMBAT_DEFINES, LEADER_TRAITS } from '../data/game.js';
+import { EXPERIENCE_LEVELS, combatTraits, leaderModifiers } from '../calc/leader.js';
+import { battleTabs } from '../components.js';
 import * as store from '../store.js';
 import { gameIcon } from '../gameicons.js';
 
@@ -17,8 +19,8 @@ const MAX_DIVISIONS = 12;
 export function mount(root) {
   const field = { terrain: 'plains', entrenchment: 2, fort: 0, river: false, directions: 1, air: 'none', night: false };
   const sides = {
-    attacker: { entries: [{ key: 'preset:2', count: 2 }], doctrine: 'mine', skill: 3, planning: 0.3, supplied: true },
-    defender: { entries: [{ key: 'preset:1', count: 3 }], doctrine: 'mine', skill: 3, supplied: true },
+    attacker: { entries: [{ key: 'preset:2', count: 2 }], doctrine: 'mine', skill: 3, planning: 0.3, supply: 1, experience: 'trained', leader: { attack: 2, defense: 2, traits: [] } },
+    defender: { entries: [{ key: 'preset:1', count: 3 }], doctrine: 'mine', skill: 3, supply: 1, experience: 'trained', leader: { attack: 2, defense: 2, traits: [] } },
   };
   let seed = 1941;
   let report = null;
@@ -32,12 +34,13 @@ export function mount(root) {
   const sideCol = h('aside', { class: 'stack col-side' });
 
   root.append(
+    battleTabs('land'),
     h('div', { class: 'battle-head' },
       h('div', {},
         h('p', { class: 'eyebrow' }, 'Operations room'),
         h('h2', { class: 'page-title' }, 'Land battle simulator'),
         h('p', { class: 'lead' }, 'Stack divisions on both sides and fight it out with the game’s combat rules, tactics and terrain.')),
-      h('div', { class: 'badge-note' }, icon('info'), 'Game combat rules · leaders, experience and supply lines left out')),
+      h('div', { class: 'badge-note' }, icon('info'), 'Game combat rules · weather, supply lines and unit movement left out')),
     h('div', { class: 'layout-battle' },
       h('aside', { class: 'stack' }, attackerPanel, defenderPanel, fieldPanel, dicePanel),
       h('div', { class: 'stack' }, result),
@@ -74,7 +77,8 @@ export function mount(root) {
     const doc = doctrineFor(side);
     const s = sides[side];
     return {
-      divisions: divisionsFor(side), skill: s.skill, tactics: doc.tactics, supplied: s.supplied,
+      divisions: divisionsFor(side), skill: s.skill, tactics: doc.tactics, supply: s.supply,
+      experience: s.experience, leader: s.leader,
       planning: side === 'attacker' ? s.planning : 0, bonus: doc.bonus,
     };
   }
@@ -106,18 +110,40 @@ export function mount(root) {
       h('div', { class: 'stack-list' }, s.entries.map((e, i) => h('div', { class: 'div-entry' },
         divisionSelect(`${side} division ${i + 1}`, e.key, (k) => { e.key = k; changed(); }),
         h('div', { class: 'count' },
-          h('button', { class: 'btn btn-ghost', 'aria-label': 'One fewer', disabled: e.count <= 1 && s.entries.length <= 1, onclick: () => { if (e.count > 1) e.count--; else s.entries.splice(i, 1); changed(); } }, '−'),
+          h('button', { class: 'btn btn-ghost', 'aria-label': `One fewer ${find(e.key).name}`, disabled: e.count <= 1 && s.entries.length <= 1, onclick: () => { if (e.count > 1) e.count--; else s.entries.splice(i, 1); changed(); } }, '−'),
           h('span', { class: 'mono' }, `×${e.count}`),
-          h('button', { class: 'btn btn-ghost', 'aria-label': 'One more', disabled: total >= MAX_DIVISIONS, onclick: () => { e.count++; changed(); } }, '+'))))),
+          h('button', { class: 'btn btn-ghost', 'aria-label': `One more ${find(e.key).name}`, disabled: total >= MAX_DIVISIONS, onclick: () => { e.count++; changed(); } }, '+'))))),
       total < MAX_DIVISIONS && h('button', {
         class: 'btn btn-ghost btn-block', onclick: () => { s.entries.push({ key: s.entries[s.entries.length - 1]?.key ?? 'preset:0', count: 1 }); changed(); },
       }, icon('plus'), 'Add a template'),
       h('div', { class: 'field' }, h('label', {}, 'Doctrine'), docSelect),
       slider('General skill', s.skill, 1, 9, 1, (v) => { s.skill = v; changed(); }, String),
       side === 'attacker' && slider('Planning', Math.round(s.planning * 100), 0, Math.round(COMBAT_DEFINES.PLANNING_MAX * 100), 5, (v) => { s.planning = v / 100; changed(); }, (v) => `+${v}%`),
-      h('label', { class: 'check-row' },
-        h('span', {}, 'Out of supply', h('span', { class: 'sub' }, side === 'attacker' ? 'Attack −25%, breakthrough −65%' : 'Attack −35%, defense −15%')),
-        h('input', { type: 'checkbox', checked: !s.supplied, onchange: (e) => { s.supplied = !e.target.checked; changed(); } })));
+      slider('Supply', Math.round(s.supply * 100), 0, 100, 10, (v) => { s.supply = v / 100; changed(); },
+        (v) => (v >= 100 ? 'full' : `${v}% · ${side === 'attacker' ? 'attack' : 'defense'} ${Math.round((1 - v / 100) * (side === 'attacker' ? COMBAT_DEFINES.COMBAT_SUPPLY_LACK_ATTACKER_ATTACK : COMBAT_DEFINES.COMBAT_SUPPLY_LACK_DEFENDER_DEFEND) * 100)}%`)),
+      h('div', { class: 'field' },
+        h('label', { for: `${side}-exp` }, 'Experience'),
+        h('select', { id: `${side}-exp`, class: 'select select-wide', onchange: (e) => { s.experience = e.target.value; changed(); } },
+          EXPERIENCE_LEVELS.map((l) => h('option', { value: l.id, selected: l.id === s.experience }, l.name)))),
+      generalBox(side, s));
+  }
+
+  function generalBox(side, s) {
+    const L = s.leader;
+    const mods = leaderModifiers(L);
+    const owned = new Set(L.traits);
+    const options = combatTraits().filter((t) => !owned.has(t.id));
+    return h('details', { class: 'general', open: L.traits.length > 0 || undefined },
+      h('summary', {}, 'General', h('span', { class: 'muted small' }, ` · attack ${mods.attackLevel}, defense ${mods.defenseLevel}${L.traits.length ? ` · ${L.traits.length} trait${L.traits.length > 1 ? 's' : ''}` : ''}`)),
+      slider('Attack skill', L.attack, 0, 9, 1, (v) => { L.attack = v; changed(); }, (v) => `${v} · +${(v * 2.5).toFixed(1)}% attack`),
+      slider('Defense skill', L.defense, 0, 9, 1, (v) => { L.defense = v; changed(); }, (v) => `${v} · +${(v * 2.5).toFixed(1)}% defense`),
+      L.traits.length > 0 && h('ul', { class: 'trait-list' }, L.traits.map((id) => h('li', {},
+        h('span', { title: traitText(id) }, LEADER_TRAITS[id]?.name ?? id),
+        h('button', { class: 'btn btn-ghost', 'aria-label': `Remove ${LEADER_TRAITS[id]?.name ?? id}`, onclick: () => { L.traits = L.traits.filter((t) => t !== id); changed(); } }, icon('x'))))),
+      L.traits.length < 6 && h('select', {
+        class: 'select select-wide', 'aria-label': `Add a trait to the ${side}'s general`,
+        onchange: (e) => { if (e.target.value) { L.traits = [...L.traits, e.target.value]; changed(); } },
+      }, h('option', { value: '' }, 'Add a trait…'), options.map((t) => h('option', { value: t.id }, `${t.name} — ${traitText(t.id)}`))));
   }
 
   function renderField() {
@@ -130,7 +156,8 @@ export function mount(root) {
         h('select', { id: 'terrain', class: 'select select-wide', onchange: (e) => set('terrain', e.target.value) },
           TERRAIN.map((t) => h('option', { value: t.id, selected: t.id === field.terrain }, `${t.name} · width ${t.width} · attack ${t.attack ? `${Math.round(t.attack * 100)}%` : '±0'}`)))),
       slider('Attack directions', field.directions, 1, 4, 1, (v) => set('directions', v), (v) => `${v} · frontage ${terrain.width + terrain.supportWidth * (v - 1)}`),
-      slider('Entrenchment', field.entrenchment, 0, COMBAT_DEFINES.UNIT_DIGIN_CAP, 1, (v) => set('entrenchment', v), String),
+      // Above the normal cap only counts for defenders whose doctrine or general raises it.
+      slider('Entrenchment', field.entrenchment, 0, COMBAT_DEFINES.UNIT_DIGIN_CAP + 5, 1, (v) => set('entrenchment', v), (v) => (v > COMBAT_DEFINES.UNIT_DIGIN_CAP ? `${v} · needs a higher cap` : String(v))),
       slider('Fort level', field.fort, 0, 10, 1, (v) => set('fort', v), (v) => `${v} · ${Math.round(COMBAT_DEFINES.BASE_FORT_PENALTY * v * 100)}%`),
       h('div', { class: 'field' }, h('label', { for: 'river' }, 'River'),
         h('select', { id: 'river', class: 'select select-wide', onchange: (e) => set('river', e.target.value === 'none' ? false : e.target.value === 'large' ? 'large' : true) },
@@ -282,6 +309,8 @@ export function mount(root) {
           row('Entrenchment', `${fmt(mod.entrench)} · ${sign(mod.entrenchMod)}`),
           mod.nightMod !== 0 && row('Night', sign(mod.nightMod)),
           sides.attacker.planning > 0 && row('Planning (decays 1%/h)', `+${Math.round(sides.attacker.planning * 100)}%`),
+          row('Attacker general', `+${Math.round(leaderModifiers(sides.attacker.leader).attack * 100)}% attack`),
+          row('Defender general', `+${Math.round(leaderModifiers(sides.defender.leader).defense * 100)}% defense`),
           row('Frontage', `${aw} of ${frontage}${aw > frontage * 1.33 ? ' · rest in reserve' : ''}`))));
   }
 
@@ -297,6 +326,15 @@ export function mount(root) {
   ];
   renderAll();
   return () => { offs.forEach((f) => f()); };
+}
+
+/** One line describing what a trait does in battle. */
+function traitText(id) {
+  const m = leaderModifiers({ traits: [id] });
+  const parts = Object.entries(m.describe).map(([k, v]) => `${k} ${v > 0 ? '+' : ''}${Number.isInteger(v) ? v : `${Math.round(v * 100)}%`}`);
+  if (LEADER_TRAITS[id]?.attackSkill) parts.push(`attack skill +${LEADER_TRAITS[id].attackSkill}`);
+  if (LEADER_TRAITS[id]?.defenseSkill) parts.push(`defense skill +${LEADER_TRAITS[id].defenseSkill}`);
+  return parts.join(', ');
 }
 
 function slider(label, value, min, max, step, onChange, show) {

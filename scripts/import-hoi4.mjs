@@ -469,6 +469,62 @@ function readCombatDefines(game) {
   return out;
 }
 
+// ------------------------------------------------------------------ leaders
+
+/** Corps commander attack/defense skill levels, and the land traits that change combat. */
+function readLeaders(game, loc) {
+  const dir = join(game, 'common/unit_leader');
+  const skills = {};
+  for (const [kind, file] of [['attack', '00_attack_skills.txt'], ['defense', '00_defense_skills.txt']]) {
+    const root = readScript(join(dir, file)).get(`leader_${kind}_skills`);
+    skills[kind] = {};
+    for (const [lvl, b] of root.pairs()) {
+      if (!(b instanceof Block) || b.get('type') !== 'corps_commander') continue;
+      skills[kind][lvl] = plain(b.get('modifier')) ?? {};
+    }
+  }
+  const traits = {};
+  const root = readScript(join(dir, '00_traits.txt')).get('leader_traits');
+  for (const [id, b] of root.pairs()) {
+    if (!(b instanceof Block)) continue;
+    const types = asList(b.get('type'));
+    if (!types.some((t) => t === 'corps_commander' || t === 'field_marshal' || t === 'land')) continue;
+    const modifier = { ...(plain(b.get('modifier')) ?? {}), ...(plain(b.get('field_marshal_modifier')) ?? {}) };
+    const t = {
+      id, name: cleanText(loc.get(id) ?? id.replace(/^trait_/, '').replace(/_/g, ' '), loc),
+      type: types[0], modifier,
+      attackSkill: b.get('attack_skill', 0), defenseSkill: b.get('defense_skill', 0), planningSkill: b.get('planning_skill', 0),
+      basic: b.get('trait_type') === 'basic_terrain_trait',
+    };
+    if (Object.keys(modifier).length || t.attackSkill || t.defenseSkill) traits[id] = t;
+  }
+  return { skills, traits };
+}
+
+/** A section of the defines (NAir, NNavy…) as numbers, for the keys asked. */
+function readDefineSection(game, section, next, keys) {
+  const src = readFileSync(join(game, 'common/defines/00_defines.lua'), 'utf8');
+  const start = src.indexOf(`\n${section} = {`);
+  const end = src.indexOf(`\n${next} = {`, start);
+  const body = src.slice(start, end > 0 ? end : undefined).replace(/--[^\n]*/g, '');
+  const out = {};
+  for (const key of keys) {
+    const m = body.match(new RegExp(`\\b${key}\\s*=\\s*(-?[\\d.]+)`));
+    if (m) out[key] = Number(m[1]); else warnings.push(`define ${section}.${key} not found`);
+  }
+  return out;
+}
+const AIR_DEFINE_KEYS = [
+  'BIGGEST_AGILITY_FACTOR_DIFF', 'BIGGEST_SPEED_FACTOR_DIFF', 'COMBAT_DAMAGE_STATS_MULTILPIER', 'COMBAT_BETTER_AGILITY_DAMAGE_REDUCTION',
+  'COMBAT_BETTER_SPEED_DAMAGE_INCREASE', 'COMBAT_MULTIPLANE_CAP', 'COMBAT_DAMAGE_SCALE', 'HOURS_DELAY_AFTER_EACH_COMBAT',
+];
+const NAVAL_DEFINE_KEYS = [
+  'COMBAT_BASE_HIT_CHANCE', 'COMBAT_MIN_HIT_CHANCE', 'COMBAT_EVASION_TO_HIT_CHANCE', 'COMBAT_EVASION_TO_HIT_CHANCE_TORPEDO_MULT',
+  'COMBAT_LOW_ORG_HIT_CHANCE_PENALTY', 'COMBAT_DAMAGE_RANDOMNESS', 'COMBAT_TORPEDO_CRITICAL_CHANCE', 'COMBAT_TORPEDO_CRITICAL_DAMAGE_MULT',
+  'COMBAT_DAMAGE_TO_STR_FACTOR', 'COMBAT_DAMAGE_TO_ORG_FACTOR', 'COMBAT_MIN_DURATION', 'COMBAT_BASE_CRITICAL_CHANCE', 'COMBAT_CRITICAL_DAMAGE_MULT',
+  'COMBAT_ARMOR_PIERCING_CRITICAL_BONUS',
+];
+
 // ------------------------------------------------------------------ writing
 
 function gameVersion(game) {
@@ -507,6 +563,10 @@ export function importGame(gameDir) {
   const { tactics, phases } = readTactics(game, loc);
   const terrain = readTerrain(game, loc);
   const defines = readCombatDefines(game);
+  const leaders = readLeaders(game, loc);
+  const airDefines = readDefineSection(game, 'NAir', 'NNavy', AIR_DEFINE_KEYS);
+  const navalDefines = readDefineSection(game, 'NNavy', 'NTrade', NAVAL_DEFINE_KEYS);
+  const experience = readDefineSection(game, 'NMilitary', 'NAir', ['EXPERIENCE_COMBAT_FACTOR']);
 
   mkdirSync(OUT, { recursive: true });
   const header = `v${version ?? '?'}`;
@@ -520,14 +580,17 @@ export function importGame(gameDir) {
       DOCTRINE_FOLDERS: doctrines.folders, DOCTRINE_TRACKS: doctrines.tracks,
       GRAND_DOCTRINES: doctrines.grand, SUBDOCTRINES: doctrines.sub,
     }),
-    writeModule('combat.js', header, { COMBAT_DEFINES: defines, TERRAIN_TYPES: terrain, TACTIC_PHASES: phases, TACTICS: tactics }),
+    writeModule('combat.js', header, {
+      COMBAT_DEFINES: { ...defines, ...experience }, TERRAIN_TYPES: terrain, TACTIC_PHASES: phases, TACTICS: tactics,
+      LEADER_SKILLS: leaders.skills, LEADER_TRAITS: leaders.traits, AIR_DEFINES: airDefines, NAVAL_DEFINES: navalDefines,
+    }),
   ];
   return {
     game, version, files, warnings: [...warnings],
     counts: {
       units: Object.keys(units).length, equipment: Object.keys(equipment).length, modules: Object.keys(modules).length,
       upgrades: Object.keys(upgrades).length, grandDoctrines: Object.keys(doctrines.grand).length, subdoctrines: Object.keys(doctrines.sub).length,
-      tactics: Object.keys(tactics).length, terrain: Object.keys(terrain).length,
+      tactics: Object.keys(tactics).length, terrain: Object.keys(terrain).length, leaderTraits: Object.keys(leaders.traits).length,
     },
   };
 }

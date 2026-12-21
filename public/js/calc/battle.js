@@ -9,9 +9,12 @@
 // the target's armor cuts the damage, armor the target cannot pierce adds dice.
 // Every 12 hours both sides pick a tactic; a counter cancels the other side's.
 // Divisions out of organization retreat; reserves join as frontage frees up.
+// Each side may have a general (attack/defense skill and traits from the game)
+// and an experience level; supply runs from 0 (cut off) to 1 (full).
 
 import { TERRAIN } from '../data/division.js';
 import { COMBAT_DEFINES as D, TACTICS, SUB_UNITS } from '../data/game.js';
+import { leaderModifiers, leaderBonusFor, experienceBonus } from './leader.js';
 
 export function mulberry32(seed) {
   let a = seed >>> 0;
@@ -175,7 +178,8 @@ function makeDivision(d, i, side) {
 
 /**
  * Run a battle.
- * `attacker`/`defender`: { divisions: [computeDivision() + { name }], skill, tactics, planning, supplied, airSuperiority, bonus }.
+ * `attacker`/`defender`: { divisions: [computeDivision() + { name }], skill, tactics, planning, supplied, supply (0..1),
+ *   leader: { attack, defense, traits: [id] }, experience: 'green'…'elite', bonus }.
  * `field`: { terrain, river (false|true|'large'), fort, entrenchment, directions, night }.
  */
 export function simulateBattle(attacker, defender, field, seed = 1941, { log: wantLog = true } = {}) {
@@ -187,12 +191,21 @@ export function simulateBattle(attacker, defender, field, seed = 1941, { log: wa
     D: { ...defender, id: 'D', isAttacker: false, divs: defender.divisions.map((d, i) => makeDivision(d, i, 'D')), tactic: null },
   };
   const enemy = (s) => (s.id === 'A' ? sides.D : sides.A);
+  for (const s of [sides.A, sides.D]) {
+    s.lead = leaderModifiers(s.leader);
+    s.supplyLevel = s.supplied === false ? 0 : Math.max(0, Math.min(1, s.supply ?? 1));
+    const exp = experienceBonus(s.experience);
+    for (const x of s.divs) {
+      x.lb = leaderBonusFor(s.lead, x.d, { terrain: terrain.id, attacking: s.isAttacker, river: Boolean(field.river), fort: field.fort ?? 0 });
+      x.exp = exp;
+    }
+  }
   const front = (s) => s.divs.filter((x) => x.state === 'front');
   const reserves = (s) => s.divs.filter((x) => x.state === 'reserve');
   const log = [];
   const note = (h, kind, text) => { if (wantLog) log.push({ h, kind, text }); };
   let phase = null;
-  let planning = Math.min(D.PLANNING_MAX + (attacker.bonus?.maxPlanning ?? 0), attacker.planning ?? 0);
+  let planning = Math.min(D.PLANNING_MAX + (attacker.bonus?.maxPlanning ?? 0) + sides.A.lead.planning, attacker.planning ?? 0);
   // Tactics such as Encirclement or Tactical Withdrawal widen or narrow the battle.
   const widthMod = () => 1 + sum([sides.A, sides.D], (x) => (x.tactic && !x.countered ? x.tactic.combatWidth : 0));
   const frontage = () => Math.max(10, frontageBase * widthMod());
@@ -220,8 +233,17 @@ export function simulateBattle(attacker, defender, field, seed = 1941, { log: wa
   fill(sides.D, 0);
 
   const lead = (s) => front(s)[0]?.d ?? s.divs[0]?.d;
-  const mod = attackModifier(lead(sides.A), lead(sides.D), field);
+  const defLead = lead(sides.D);
+  const mod = attackModifier(lead(sides.A), defLead && { ...defLead, maxEntrenchment: (defLead.maxEntrenchment ?? 0) + sides.D.lead.maxDigIn }, field);
   note(0, 'Opening', `${describe(sides.A)} attack ${describe(sides.D)} in ${terrain.name.toLowerCase()} (frontage ${frontageBase}).`);
+  for (const s of [sides.A, sides.D]) {
+    const bits = [];
+    if (s.lead.attackLevel || s.lead.defenseLevel) bits.push(`general with attack ${s.lead.attackLevel}, defense ${s.lead.defenseLevel}`);
+    if ((s.leader?.traits ?? []).length) bits.push(`${s.leader.traits.length} trait${s.leader.traits.length > 1 ? 's' : ''}`);
+    if (s.experience && s.experience !== 'trained') bits.push(`${s.experience} troops`);
+    if (s.supplyLevel < 1) bits.push(`${Math.round(s.supplyLevel * 100)}% supply`);
+    if (bits.length) note(0, 'Opening', `${s.isAttacker ? 'Attacker' : 'Defender'}: ${bits.join(', ')}.`);
+  }
 
   // Side-wide multipliers that do not change during the battle.
   const airPenalty = (s) => {
@@ -229,8 +251,10 @@ export function simulateBattle(attacker, defender, field, seed = 1941, { log: wa
     const aa = Math.max(0, ...front(s).map((x) => x.d.airAttack ?? 0), 0);
     return D.ENEMY_AIR_SUPERIORITY_IMPACT * (1 + terrain.enemyAirSuperiority) * (1 - antiAirShield(aa));
   };
-  const supplyAttack = (s) => (s.supplied === false ? (s.isAttacker ? D.COMBAT_SUPPLY_LACK_ATTACKER_ATTACK : D.COMBAT_SUPPLY_LACK_DEFENDER_ATTACK) : 0);
-  const supplyDefend = (s) => (s.supplied === false ? (s.isAttacker ? D.COMBAT_SUPPLY_LACK_ATTACKER_DEFEND : D.COMBAT_SUPPLY_LACK_DEFENDER_DEFEND) : 0);
+  // Supply penalties scale with how much supply is missing; some traits soften them.
+  const lack = (s) => (1 - s.supplyLevel) * Math.max(0, 1 + s.lead.outOfSupply);
+  const supplyAttack = (s) => lack(s) * (s.isAttacker ? D.COMBAT_SUPPLY_LACK_ATTACKER_ATTACK : D.COMBAT_SUPPLY_LACK_DEFENDER_ATTACK);
+  const supplyDefend = (s) => lack(s) * (s.isAttacker ? D.COMBAT_SUPPLY_LACK_ATTACKER_DEFEND : D.COMBAT_SUPPLY_LACK_DEFENDER_DEFEND);
   const stacking = (s) => {
     const limit = D.COMBAT_STACKING_START + D.COMBAT_STACKING_EXTRA * Math.max(0, (field.directions ?? 1) - 1);
     return Math.max(0, front(s).length - limit) * D.COMBAT_STACKING_PENALTY;
@@ -326,7 +350,7 @@ export function simulateBattle(attacker, defender, field, seed = 1941, { log: wa
       for (const x of front(s)) {
         const t = targets[Math.floor(rng() * targets.length)];
         const h = t.d.hardness ?? 0;
-        const raw = ((x.d.softAttack ?? 0) * (1 - h) + (x.d.hardAttack ?? 0) * h) * atkMult;
+        const raw = ((x.d.softAttack ?? 0) * (1 - h) + (x.d.hardAttack ?? 0) * h) * atkMult * Math.max(0.05, 1 + x.lb.attack + x.exp);
         const attacks = binomial(rng, Math.ceil(raw), raw / Math.max(1, Math.ceil(raw)));
         x.attacks += attacks;
         if (!incoming.has(t)) incoming.set(t, []);
@@ -336,7 +360,8 @@ export function simulateBattle(attacker, defender, field, seed = 1941, { log: wa
     for (const [t, shots] of incoming) {
       const ts = t.side === 'A' ? sides.A : sides.D;
       const protectMult = Math.max(0.05, (1 + airPenalty(ts)) * (1 + supplyDefend(ts)));
-      let protection = Math.round((ts.isAttacker ? t.d.breakthrough : t.d.defense) * protectMult);
+      const own = ts.isAttacker ? 1 + t.lb.breakthrough + t.exp : 1 + t.lb.defense + t.exp;
+      let protection = Math.round((ts.isAttacker ? t.d.breakthrough : t.d.defense) * protectMult * Math.max(0.05, own));
       for (const shot of shots) {
         const blocked = Math.min(protection, shot.attacks);
         protection -= blocked;
