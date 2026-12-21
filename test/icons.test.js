@@ -80,10 +80,32 @@ test('the designers have a game icon for every battalion, frame, module and doct
     }
   }
   for (const kind of ['tank', 'plane', 'ship']) {
-    for (const f of frameFamilies(kind)) assert.ok(f.variants.some((v) => gameIconSrc('equipment', v.id)), `${kind} frame ${f.archetype}`);
+    for (const f of frameFamilies(kind)) {
+      assert.ok(gameIconSrc('equipment', f.archetype), `${kind} archetype ${f.archetype}`);
+      for (const v of f.variants) assert.ok(gameIconSrc('equipment', v.id), `${kind} frame ${v.id}`);
+    }
     for (const p of PRESETS[kind]) {
       assert.ok(gameIconSrc('equipment', p.frame), `${kind} preset frame ${p.frame}`);
       for (const id of Object.values(p.modules)) if (id) assert.ok(gameIconSrc('module', id), `${kind} module ${id}`);
     }
   }
+});
+
+test('air wings show their plane, as in the game', () => {
+  for (const id of ['fighter', 'cas', 'nav_bomber', 'tac_bomber', 'strat_bomber', 'cv_fighter']) {
+    assert.ok(UNITS_ICONS[id], `air wing ${id}`);
+  }
+});
+
+test('the web fonts are served from the site, not Google', () => {
+  const root = join(import.meta.dirname, '..', 'public');
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  assert.ok(!/fonts\.(googleapis|gstatic)\.com/.test(html));
+  const css = readFileSync(join(root, 'css', 'fonts.css'), 'utf8');
+  const urls = [...css.matchAll(/url\('([^']+)'\)/g)].map((m) => m[1]);
+  assert.ok(urls.length >= 10);
+  for (const u of urls) assert.ok(existsSync(join(root, u)), u);
+  for (const family of ['Barlow', 'JetBrains Mono', 'Oswald']) assert.ok(css.includes(`'${family}'`), family);
+  assert.ok(existsSync(join(root, 'fonts', 'OFL.txt')));
+  for (const m of html.matchAll(/href="(\/fonts\/[^"]+)"/g)) assert.ok(existsSync(join(root, m[1])), m[1]);
 });

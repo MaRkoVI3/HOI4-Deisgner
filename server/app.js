@@ -24,6 +24,7 @@ const MIME = {
   '.ico': 'image/x-icon',
   '.txt': 'text/plain; charset=utf-8',
   '.webmanifest': 'application/manifest+json',
+  '.woff2': 'font/woff2',
 };
 // Text types worth compressing (the generated game data is ~1 MB of JS).
 const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.svg', '.json', '.txt', '.webmanifest']);
@@ -36,8 +37,8 @@ const SECURITY_HEADERS = {
   'Content-Security-Policy': [
     "default-src 'self'",
     "script-src 'self'",
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    "font-src 'self' https://fonts.gstatic.com",
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self'",
     "img-src 'self' data:",
     "connect-src 'self'",
     "frame-ancestors 'none'",
@@ -323,7 +324,9 @@ export function createApp({ dataDir = './data', publicDir, env = process.env, lo
     const headers = {
       'Content-Type': MIME[ext] ?? 'application/octet-stream',
       // Code revalidates every time (cheap with the ETag) so a deploy never mixes old and new modules.
-      'Cache-Control': ['.html', '.js', '.mjs', '.css', '.json'].includes(ext) ? 'no-cache' : 'public, max-age=300, must-revalidate',
+      // Fonts never change in place, so they can be cached for a month.
+      'Cache-Control': ['.html', '.js', '.mjs', '.css', '.json'].includes(ext) ? 'no-cache'
+        : ext === '.woff2' ? 'public, max-age=2592000' : 'public, max-age=300, must-revalidate',
       ETag: entry.etag,
       Vary: 'Accept-Encoding',
       ...SECURITY_HEADERS,

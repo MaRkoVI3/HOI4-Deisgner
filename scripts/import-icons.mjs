@@ -91,10 +91,28 @@ export async function importIcons(gameDir) {
     const arch = e.archetype ? EQUIPMENT[e.archetype] : null;
     const pic = e.picture ?? arch?.picture;
     const src = e.duplicate_of ? EQUIPMENT[e.duplicate_of] : null;
+    // Variants without a tech of their own (e.g. the modern AA cruiser) use their parent's.
+    const parent = e.parent ? EQUIPMENT[e.parent] : null;
     want.equipment[e.id] = first(
       `GFX_${e.id}_medium`, e.tech && `GFX_${e.tech}_medium`, src?.tech && `GFX_${src.tech}_medium`,
+      parent?.tech && `GFX_${parent.tech}_medium`,
       pic && `GFX_${pic}_medium`, arch && `GFX_${arch.id}_medium`, `GFX_archetype_${e.archetype}_medium`,
     );
+  }
+  // Archetypes (ship_hull_light, small_plane_airframe…) show their first
+  // variant that has a picture, as the game's production menu does.
+  const byYear = Object.values(EQUIPMENT).sort((a, b) => (a.year ?? 0) - (b.year ?? 0));
+  for (const e of Object.values(EQUIPMENT)) {
+    if (want.equipment[e.id] || !e.is_archetype) continue;
+    const variant = byYear.find((v) => v.archetype === e.id && want.equipment[v.id]);
+    if (variant) want.equipment[e.id] = want.equipment[variant.id];
+  }
+  // Air wings have no unit icon: the game shows their plane instead.
+  for (const u of Object.values(SUB_UNITS)) {
+    if (want.units[u.id]) continue;
+    const needs = Object.keys(u.need ?? {});
+    const eq = needs.map((n) => want.equipment[n]).find(Boolean);
+    if (eq) want.units[u.id] = eq;
   }
   for (const m of Object.values(MODULES)) {
     const g = m.gfx ?? m.id;
