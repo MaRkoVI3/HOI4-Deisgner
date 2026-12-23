@@ -75,23 +75,17 @@ docker compose up -d --build
 
 Every push to `main` or `pi-rebuild` runs the tests and publishes an image for
 the Pi (arm64) and x86 to `ghcr.io/markovi3/hoi4-deisgner`, so the Pi doesn't
-have to build anything. The repository is private, so log in once:
-
-1. On GitHub: **Settings → Developer settings → Personal access tokens →
-   Tokens (classic)**, create a token with only the `read:packages` scope.
-2. On the Pi:
-
-   ```bash
-   echo <token> | docker login ghcr.io -u MaRkoVI3 --password-stdin
-   echo PULL_POLICY=always >> ~/general-staff/.env
-   ```
-
-From then on an update is just:
+have to build anything. Turn it on once:
 
 ```bash
-cd ~/general-staff
-docker compose up -d
+echo PULL_POLICY=always >> ~/general-staff/.env
 ```
+
+From then on an update is `git pull && docker compose up -d`. The public setup
+below does this for you every 5 minutes.
+
+If the package is ever made private, log in first with
+`docker login ghcr.io -u MaRkoVI3` and a token that has only `read:packages`.
 
 `IMAGE_TAG` in `.env` picks the tag: `latest` (the default, built from `main`), `pi-rebuild`, or a
 release such as `2.1.0` (from a `v2.1.0` git tag).
@@ -128,25 +122,48 @@ To restore: stop the site (`docker compose down`), copy a backup over
 `data/general-staff.db`, delete any `data/general-staff.db-wal` and
 `data/general-staff.db-shm` files, then `docker compose up -d`.
 
-## Reaching it from outside your home (and Google sign-in)
+## Open it to the world
 
-Inside your network, email-and-password accounts work without any extra setup.
-To use the site from anywhere, or to turn on **Continue with Google**, the Pi needs
-a public HTTPS address. The simplest option, with no ports opened on your router,
-is a **Cloudflare Tunnel**. It needs a domain on a (free) Cloudflare account.
+nginx takes the visitors on ports 80 and 443 and passes them to the app. The
+certificate comes from Let's Encrypt and renews itself. DuckDNS gives the site a
+free address and follows your public IP when it changes.
 
-1. Install `cloudflared` on the Pi and create a tunnel. Follow Cloudflare's guide:
-   <https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/get-started/create-remote-tunnel/>
-2. Point a hostname (for example `hoi4.example.com`) at the service `http://localhost:8080`.
-3. In `.env` set:
+1. Sign in at <https://www.duckdns.org>, add a name, and keep the page open for
+   the token. Treat the token like a password.
+2. In your router, reserve the Pi's local address, then forward TCP ports **80**
+   and **443** to it. Forward nothing else, in particular not 22 or 8080. If your
+   provider's box sits in front of the router, forward both ports there too, to
+   the router's WAN address.
+3. On the Pi:
+
+   ```bash
+   cd ~/general-staff
+   git pull
+   sh deploy/setup-public.sh
+   docker compose logs -f certbot
    ```
-   PUBLIC_URL=https://hoi4.example.com
-   TRUST_PROXY=1
-   COOKIE_SECURE=true
-   ```
-4. `docker compose up -d`.
 
-Tailscale is another option if you only want your own devices to reach it.
+4. When the log says the certificate was received, open
+   `https://<name>.duckdns.org` on a phone with Wi-Fi switched off. From inside
+   your home the public address may not open, because many routers don't loop back;
+   `http://<pi-address>:8080` keeps working there.
+
+The script also schedules, with cron:
+
+- an update check every 5 minutes (`deploy/update.sh`), so a push to `main` that
+  passes the tests goes live by itself. See it with `journalctl -t general-staff`.
+- a backup every night at 3:00.
+
+To go back to an older version, set `IMAGE_TAG=sha-<first 7 letters of the commit>`
+in `.env` and run `docker compose up -d`. Remove the line to follow `main` again.
+
+### If port forwarding isn't possible
+
+If your provider shares one public IP between customers (CGNAT) or blocks the
+ports, use a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/get-started/create-remote-tunnel/)
+instead of the setup above. It needs your own domain on a free Cloudflare account.
+Point a hostname at `http://localhost:8080`, set `PUBLIC_URL=https://<hostname>`,
+`TRUST_PROXY=1` and `COOKIE_SECURE=true` in `.env`, then run `docker compose up -d`.
 
 ### Google sign-in
 
@@ -202,6 +219,11 @@ sudo systemctl enable --now general-staff
 
 ## Troubleshooting
 
+- **certbot says "Timeout" or "Connection refused"**: ports 80 and 443 don't reach
+  the Pi. Check the forwarding, then `docker compose restart certbot`. It retries by
+  itself every hour; Let's Encrypt limits failed attempts, so don't loop it.
+- **The public address says "Waiting for the HTTPS certificate"**: nginx is
+  reachable, and the certificate isn't there yet. See `docker compose logs certbot`.
 - **"permission denied" on `data/` in the logs**: the folder was created by
   Docker as root. Run `sudo chown -R 1000:1000 data` and `docker compose restart`.
 - **Page loads but sign-in says "Cross-site request blocked"**: you are behind a

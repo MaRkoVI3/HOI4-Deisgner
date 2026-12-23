@@ -5,6 +5,8 @@ zero-dependency Node server in `server/` with SQLite via `node:sqlite`.
 It's deployed with Docker on a Raspberry Pi 5 (see `docs/RASPBERRY-PI.md`).
 GitHub Actions (`.github/workflows/`) runs the tests and a Docker smoke test on every
 push, and publishes an amd64+arm64 image to ghcr.io. Keep `npm test` green.
+`docker-compose.public.yml` and `deploy/` put nginx, HTTPS and DuckDNS in front of it;
+the Pi installs every new `main` image by itself, so a push to `main` goes live.
 
 ## Commands
 - `npm start`: serve on :3000 (`PORT`, `DATA_DIR` env vars)

@@ -33,6 +33,7 @@ jobs:
           for f in $(git ls-files 'server/*.js' 'scripts/*.mjs' 'scripts/**/*.mjs'); do
             node --check "$f"
           done
+          for f in $(git ls-files 'deploy/*.sh' 'deploy/**/*.sh'); do sh -n "$f"; done
       - run: npm test
 
   docker:
@@ -74,6 +75,44 @@ jobs:
             -H 'Origin: https://evil.example' -d '{}' http://127.0.0.1:3000/api/auth/login)
           echo "cross-origin login: $code"
           [ "$code" = 403 ]
+      - name: Public setup (nginx and HTTPS in front of the app)
+        env:
+          COMPOSE_FILE: docker-compose.yml:docker-compose.public.yml
+          DOMAIN: ci.example.test
+          IMAGE: general-staff
+          IMAGE_TAG: ci
+          PULL_POLICY: never
+        run: |
+          set -e
+          mkdir -p data && chmod 777 data
+          docker compose config -q
+          docker compose up -d general-staff nginx
+          get() { curl -sk -o /dev/null -w '%{http_code}' --resolve "$DOMAIN:443:127.0.0.1" --resolve "$DOMAIN:80:127.0.0.1" "$@" || true; }
+          wait_for() {
+            want=$1; shift
+            for i in $(seq 1 40); do
+              code=$(get "$@")
+              if [ "$code" = "$want" ]; then echo "$code $*"; return 0; fi
+              sleep 2
+            done
+            echo "wanted $want, got $code: $*"; docker compose logs; return 1
+          }
+          # Without a certificate the site must not be served over plain HTTP.
+          wait_for 503 "http://$DOMAIN/"
+          # Put a self-signed certificate where certbot would; nginx picks it up.
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=$DOMAIN" -keyout privkey.pem -out fullchain.pem 2>/dev/null
+          volume=$(docker volume ls -q | grep letsencrypt)
+          docker run --rm -v "$volume:/le" -v "$PWD:/src:ro" alpine:3 sh -c "mkdir -p /le/live/$DOMAIN && cp /src/privkey.pem /src/fullchain.pem /le/live/$DOMAIN/"
+          wait_for 200 "https://$DOMAIN/"
+          wait_for 301 "http://$DOMAIN/battle"
+          wait_for 403 -X POST -H 'Content-Type: application/json' -H 'Origin: https://evil.example' -d '{}' "https://$DOMAIN/api/auth/login"
+          curl -sk -D - -o /dev/null --resolve "$DOMAIN:443:127.0.0.1" -X POST -H 'Content-Type: application/json' -H "Origin: https://$DOMAIN" \
+            -d '{"email":"ci@example.test","password":"ci-only-password"}' "https://$DOMAIN/api/auth/register" | tee headers.txt
+          grep -qi 'set-cookie:.*secure' headers.txt
+          # An update replaces the app container; nginx must find the new one.
+          docker compose up -d --force-recreate --no-deps general-staff
+          wait_for 200 "https://$DOMAIN/api/health"
+          docker compose down -v
       - name: Container logs
         if: always()
         run: docker logs gs || true

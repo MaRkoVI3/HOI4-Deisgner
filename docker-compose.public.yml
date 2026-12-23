@@ -1,0 +1,56 @@
+# Opens the site to the internet: nginx with HTTPS, a free Let's Encrypt
+# certificate and a DuckDNS address that follows your public IP.
+# deploy/setup-public.sh fills in .env and turns this on.
+services:
+  general-staff:
+    environment:
+      TRUST_PROXY: "1"
+      PUBLIC_URL: https://${DOMAIN:?run deploy/setup-public.sh first}
+
+  nginx:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    depends_on: [general-staff]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN}
+    command: ["sh", "/deploy/start.sh"]
+    volumes:
+      - ./deploy/nginx:/deploy:ro
+      - letsencrypt:/etc/letsencrypt:ro
+      - acme:/var/www/acme:ro
+    logging: &logging
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  certbot:
+    image: certbot/certbot:latest
+    restart: unless-stopped
+    depends_on: [nginx]
+    environment:
+      DOMAIN: ${DOMAIN}
+    entrypoint: ["sh", "/deploy/certbot.sh"]
+    volumes:
+      - ./deploy:/deploy:ro
+      - letsencrypt:/etc/letsencrypt
+      - acme:/var/www/acme
+    logging: *logging
+
+  duckdns:
+    image: alpine:3
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN}
+      DUCKDNS_TOKEN: ${DUCKDNS_TOKEN:-}
+    command: ["sh", "/deploy/duckdns.sh"]
+    volumes:
+      - ./deploy:/deploy:ro
+    logging: *logging
+
+volumes:
+  letsencrypt:
+  acme:
